@@ -9,7 +9,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
-import android.widget.Toast
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
@@ -30,7 +29,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -134,13 +132,7 @@ import com.vliveconvert.app.ui.LocationRecoveryScreen
 import com.vliveconvert.app.ui.GlassIndeterminateBar
 import com.vliveconvert.app.ui.GlassTextField
 import com.vliveconvert.app.ui.LocalGlassBackdrop
-import com.vliveconvert.app.ui.LocalGlassCompatibility
-import com.vliveconvert.app.ui.LocalGlassHazeState
-import com.vliveconvert.app.ui.LocalGlassPhotoAmbient
 import com.vliveconvert.app.ui.LocalGlassQuality
-import com.vliveconvert.app.ui.glassHazeSource
-import com.vliveconvert.app.ui.hazeAvailable
-import com.vliveconvert.app.ui.rememberAmbientGlassPhoto
 import com.vliveconvert.app.ui.LocalGlassSourceEnabled
 import com.vliveconvert.app.ui.LocalReduceMotion
 import com.vliveconvert.app.ui.MainScreen
@@ -151,14 +143,10 @@ import com.vliveconvert.app.ui.SettingsScreen
 import com.vliveconvert.app.ui.ShareIntents
 import com.vliveconvert.app.ui.ThemedSnackbarHost
 import com.vliveconvert.app.ui.GlassDivider
-import com.vliveconvert.app.ui.GlassCrashSafety
-import com.vliveconvert.app.ui.GlassSamplingBackdrop
 import com.vliveconvert.app.ui.clickableNoRipple
 import com.vliveconvert.app.ui.dateLabel
 import com.vliveconvert.app.ui.rememberGlassHazeState
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import dev.chrisbanes.haze.HazePerformanceMode
-import dev.chrisbanes.haze.LocalHazePerformanceMode
 import com.vliveconvert.app.ui.theme.VLiveConvertTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -391,8 +379,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var scanner: PickerScanner
     private var showPicker by mutableStateOf(false)
     private var pickerAlbums by mutableStateOf<List<AlbumInfo>>(emptyList())
-    /** 进程被杀后恢复的条目 id：Notice 只统计这些条目，不能误算后来新加的照片 */
-    private var recoveredItemIds by mutableStateOf<Set<Long>>(emptySet())
+    /** 进程被杀后恢复的待转换条数：驱动主界面 Notice 卡 */
+    private var recoveredQueueCount by mutableStateOf(0)
 
     // 权限
     private var showSettingsDialog by mutableStateOf(false)
@@ -425,16 +413,11 @@ class MainActivity : ComponentActivity() {
     private val KEY_TRASH_COUNT = "trash_count"
     private val KEY_TRASH_REMAINING = "trash_remaining"
     private val KEY_TRASH_CONFIRMED = "trash_confirmed"
-    private val KEY_TRASH_RESULT = "trash_result"
-    private val KEY_RECOVERED_IDS = "recovered_ids"
     private val KEY_RESTORE_CURRENT = "restore_current"
     private val KEY_RESTORE_REMAINING = "restore_remaining"
     private val KEY_RESTORE_CONFIRMED = "restore_confirmed"
     /** 回收站确认弹窗是否已在途（防止 onStart 重复拉起） */
     private var trashRequestInFlight = false
-    private var pendingOperationsReady = false
-    private var savedTrashDialogActive = false
-    private var pendingDeleteResultCode = -1
     /** 恢复原图分批状态（跨重建持久化）：当前批 / 剩余 URI / 已确认记账 */
     private var restoreCurrent: List<String> = emptyList()
     private var restoreRemainingUris: List<String> = emptyList()
@@ -507,10 +490,8 @@ class MainActivity : ComponentActivity() {
             outState.putInt(KEY_TRASH_COUNT, pendingDeleteCount)
             outState.putStringArrayList(KEY_TRASH_REMAINING, ArrayList(deleteRemainingUris))
             outState.putStringArrayList(KEY_TRASH_CONFIRMED, ArrayList(deleteConfirmedUris))
-            outState.putInt(KEY_TRASH_RESULT, pendingDeleteResultCode)
         }
         // 恢复弹窗悬着时重建：分批状态同样必须幸存，否则系统侧已恢复、应用记录不更新
-        outState.putLongArray(KEY_RECOVERED_IDS, recoveredItemIds.toLongArray())
         if (restoreCurrent.isNotEmpty() || restoreRemainingUris.isNotEmpty()) {
             outState.putStringArrayList(KEY_RESTORE_CURRENT, ArrayList(restoreCurrent))
             outState.putStringArrayList(KEY_RESTORE_REMAINING, ArrayList(restoreRemainingUris))
@@ -550,8 +531,6 @@ class MainActivity : ComponentActivity() {
             crashExportMessage != null -> crashExportMessage = null
             showOutputPathDialog -> showOutputPathDialog = false
             showAlbumSheet -> showAlbumSheet = false
-            showLocationRecovery -> showLocationRecovery = false
-            showBrokenRepair -> showBrokenRepair = false
         }
     }
 
@@ -704,28 +683,8 @@ class MainActivity : ComponentActivity() {
     private val deleteRequestLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        pendingDeleteResultCode = result.resultCode
-        lifecycleScope.launch {
-            awaitPendingOperationsReady()
-            consumePendingDeleteResult()
-        }
-    }
-
-    private fun consumePendingDeleteResult() {
-        val resultCode = pendingDeleteResultCode
-        if (resultCode < 0) return
-        pendingDeleteResultCode = -1
-        handleDeleteResult(resultCode)
-    }
-
-    private suspend fun awaitPendingOperationsReady() {
-        while (!pendingOperationsReady) delay(50)
-    }
-
-    private fun handleDeleteResult(resultCode: Int) {
-        savedTrashDialogActive = false
         trashRequestInFlight = false
-        if (resultCode == RESULT_OK) {
+        if (result.resultCode == RESULT_OK) {
             // 记录本批被回收的原图，供应用内「恢复原图」撤销（vivo 相册不显示此类项目）
             if (lastTrashUris.isNotEmpty()) {
                 addTrashedRecords(lastTrashUris)
@@ -758,7 +717,6 @@ class MainActivity : ComponentActivity() {
             deleteRemainingUris = emptyList()
             deleteConfirmedUris = arrayListOf()
             ConvertCenter.pendingTrashUris.clear()
-            ConvertCenter.clearPendingOperations(applicationContext)
         }
     }
 
@@ -788,7 +746,6 @@ class MainActivity : ComponentActivity() {
                     deleteRemainingUris = emptyList()
                     deleteConfirmedUris = arrayListOf()
                     ConvertCenter.pendingTrashUris.clear()
-                    ConvertCenter.clearPendingOperations(applicationContext)
                 }
             }
         }
@@ -814,7 +771,6 @@ class MainActivity : ComponentActivity() {
                 rewritten++
             }
         }
-        ConvertCenter.clearPendingOperations(applicationContext)
         if (rewritten > 0) {
             ConvertCenter.persistQueue(applicationContext, ConvertCenter.itemsSnapshot())
         }
@@ -825,49 +781,34 @@ class MainActivity : ComponentActivity() {
      * 原图已删时无同名冲突，文件保持原名；仍有同名则自动序号兜底。
      */
     private fun finalizePendingMoves(baseStatus: String) {
-        if (ConvertCenter.isFinalizing) return
-        ConvertCenter.isFinalizing = true
         val entries = synchronized(ConvertCenter.pendingFinalize) {
             ConvertCenter.pendingFinalize.toList()
         }
+        ConvertCenter.pendingFinalize.clear()
         if (entries.isEmpty()) {
             ConvertCenter.statusText = baseStatus
-            ConvertCenter.clearPendingOperations(applicationContext)
-            ConvertCenter.isFinalizing = false
             return
         }
         lifecycleScope.launch(Dispatchers.IO) {
             var moved = 0
-            var checkpointFailed = false
-            try {
-                for (e in entries) {
-                    val okMove = MediaExport.moveUriToCamera(
-                        this@MainActivity, e.uri, e.originalName, allowCopyFallback = false)
-                    if (okMove) moved++
-                    withContext(Dispatchers.Main) {
-                        val idx = ConvertCenter.items.indexOfFirst { it.item.key == e.itemKey }
-                        if (idx >= 0) {
-                            val ci = ConvertCenter.items[idx]
-                            ConvertCenter.items[idx] = ci.copy(
-                                status = if (okMove) "完成：已以原名移入相机相册"
-                                         else "完成：原名移入失败，文件保留在输出目录"
-                            )
-                        }
-                    }
-                    if (!ConvertCenter.checkpointPendingFinalize(applicationContext, e.itemKey)) {
-                        checkpointFailed = true
-                    }
-                }
-                val snapshot = withContext(Dispatchers.Main) { ConvertCenter.itemsSnapshot() }
-                ConvertCenter.persistQueue(applicationContext, snapshot)
-                if (!checkpointFailed) ConvertCenter.clearPendingOperations(applicationContext)
+            for (e in entries) {
+                val okMove = MediaExport.moveUriToCamera(this@MainActivity, e.uri, e.originalName)
+                if (okMove) moved++
                 withContext(Dispatchers.Main) {
-                    ConvertCenter.statusText = baseStatus +
-                        (if (moved > 0) "；$moved 个转换结果已以原名移入相机相册" else "") +
-                        (if (checkpointFailed) "；部分进度保存失败，已保留恢复项" else "")
+                    val idx = ConvertCenter.items.indexOfFirst { it.item.key == e.itemKey }
+                    if (idx >= 0) {
+                        val ci = ConvertCenter.items[idx]
+                        ConvertCenter.items[idx] = ci.copy(
+                            status = if (okMove) "完成：已以原名移入相机相册"
+                                     else "完成：原名移入失败，文件保留在输出目录"
+                        )
+                    }
                 }
-            } finally {
-                withContext(NonCancellable + Dispatchers.Main) { ConvertCenter.isFinalizing = false }
+            }
+            withContext(Dispatchers.Main) {
+                ConvertCenter.statusText = baseStatus +
+                    (if (moved > 0) "；$moved 个转换结果已以原名移入相机相册" else "")
+                ConvertCenter.persistQueue(applicationContext, ConvertCenter.itemsSnapshot())
             }
         }
     }
@@ -948,15 +889,11 @@ class MainActivity : ComponentActivity() {
             deleteRemainingUris = savedInstanceState.getStringArrayList(KEY_TRASH_REMAINING) ?: emptyList()
             deleteConfirmedUris = ArrayList(
                 savedInstanceState.getStringArrayList(KEY_TRASH_CONFIRMED) ?: emptyList())
-            pendingDeleteResultCode = savedInstanceState.getInt(KEY_TRASH_RESULT, -1)
-            recoveredItemIds = savedInstanceState.getLongArray(KEY_RECOVERED_IDS)?.toSet() ?: emptySet()
             restoreCurrent = savedInstanceState.getStringArrayList(KEY_RESTORE_CURRENT) ?: emptyList()
             restoreRemainingUris = savedInstanceState.getStringArrayList(KEY_RESTORE_REMAINING) ?: emptyList()
             restoreConfirmedUris = ArrayList(
                 savedInstanceState.getStringArrayList(KEY_RESTORE_CONFIRMED) ?: emptyList())
         }
-        savedTrashDialogActive = savedInstanceState != null &&
-            (lastTrashUris.isNotEmpty() || deleteRemainingUris.isNotEmpty())
 
         // 启动时清理上次残留的暂存产物 + MediaStore 半成品记录；
         // 恢复上次未完成的转换队列（进程被杀时可续转）
@@ -964,20 +901,13 @@ class MainActivity : ComponentActivity() {
             cleanupStaleStagingFiles()
             cleanupPendingMediaStore()
             val pending = ConvertCenter.loadQueue(applicationContext)
-            ConvertCenter.restorePendingOperations(
-                applicationContext, restoreTrash = !savedTrashDialogActive)
-            withContext(Dispatchers.Main) {
-                pendingOperationsReady = true
-                consumePendingDeleteResult()
-                resumePendingOperations()
-            }
             // 队列恢复后再清分享导入缓存：队列条目可能仍引用 shared/import_* 路径，
             // 先清会把「上次没转完的分享照片」的源文件删掉（宁可不扫，不可误删）
             cleanupSharedImportCache()
             if (pending > 0) {
                 withContext(Dispatchers.Main) {
                     // 恢复提示走主界面 Notice 卡（顶栏一行小字用户注意不到）
-                    recoveredItemIds = ConvertCenter.lastRestoredIds
+                    recoveredQueueCount = pending
                 }
             }
         }
@@ -999,17 +929,7 @@ class MainActivity : ComponentActivity() {
         dynamicColor = getSharedPreferences("vliveconvert", MODE_PRIVATE)
             .getBoolean("dynamic_color", true)
         // 性能设置（自动挡默认）：缩略图并发即时生效
-        val loadedPerf = PerfStore(this).load()
-        val (safePerf, recoveredFromNativeCrash) = GlassCrashSafety.recoverIfNeeded(this, loadedPerf)
-        perf = safePerf
-        if (recoveredFromNativeCrash) {
-            PerfStore(this).save(safePerf)
-            Toast.makeText(
-                this,
-                "检测到上次原生崩溃，已自动开启玻璃兼容模式；可在设置中关闭。",
-                Toast.LENGTH_LONG
-            ).show()
-        }
+        perf = PerfStore(this).load()
         ThumbConcurrency.setThreads(perf.effectiveThumbThreads())
         refreshRestoreCount()
         // 恢复自定义输出目录
@@ -1036,43 +956,28 @@ class MainActivity : ComponentActivity() {
                     firstFrameReady = true
                 }
                 val appHazeState = rememberGlassHazeState()
-                // 小尺寸 Glass 的采样源：只录背景，不把控件自身卷进去
-                val appSmallGlassHazeState = rememberGlassHazeState()
-                val ambientPhotoUri = ConvertCenter.items.firstOrNull()?.item?.uri
-                val ambientPhoto = rememberAmbientGlassPhoto(
-                    enabled = perf.photoAmbient && !perf.glassCompatibility,
-                    uri = ambientPhotoUri
-                )
                 // 折射采样层：页面内容录进 GraphicsLayer，所有玻璃卡按自身位置取背景做 SDF 折射
                 val appGlassBackdrop = rememberLayerBackdrop()
                 // derivedStateOf：滑杆每 tick 都改 perf，但只有档位真变才失效玻璃子树
                 val glassQuality by remember { derivedStateOf { perf.glassQuality } }
                 CompositionLocalProvider(
                     LocalGlassBackdrop provides appGlassBackdrop,
-                    LocalGlassHazeState provides appSmallGlassHazeState,
-                    LocalGlassCompatibility provides perf.glassCompatibility,
-                    LocalGlassPhotoAmbient provides perf.photoAmbient,
-                    LocalGlassQuality provides glassQuality,
-                    LocalHazePerformanceMode provides if (glassQuality.blurScale < 1f) {
-                        HazePerformanceMode.Performance
-                    } else {
-                        HazePerformanceMode.Balanced
-                    }
+                    LocalGlassQuality provides glassQuality
                 ) {
                 // 前台期间批次结束、攒下待确认删除的原图时立即拉起回收站弹窗
                 // （onStart 只在前后台切换时触发，用户停留前台等完成时靠这里响应；
                 //   仅前台拉起——后台拉系统弹窗可能直接失败、被误判为用户取消）
                 androidx.compose.runtime.LaunchedEffect(ConvertCenter.pendingTrashCount) {
                     // 仅前台（当前生命周期 ≥ RESUMED）拉起：后台拉系统弹窗可能失败、被误判取消
-                    if (lifecycle.currentState.isAtLeast(
-                            androidx.lifecycle.Lifecycle.State.RESUMED)) {
-                        resumePendingOperations()
-                    }
-                }
-                androidx.compose.runtime.LaunchedEffect(ConvertCenter.pendingResumeTick) {
-                    if (lifecycle.currentState.isAtLeast(
-                            androidx.lifecycle.Lifecycle.State.RESUMED)) {
-                        resumePendingOperations()
+                    if (ConvertCenter.pendingTrashCount > 0 &&
+                        !ConvertCenter.isConverting && !trashRequestInFlight &&
+                        lifecycle.currentState.isAtLeast(
+                            androidx.lifecycle.Lifecycle.State.RESUMED)
+                    ) {
+                        trashRequestInFlight = true
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            requestDeleteOriginals(ConvertCenter.statusText)
+                        }
                     }
                 }
 
@@ -1112,8 +1017,7 @@ class MainActivity : ComponentActivity() {
                     showLocationDialog ||
                     showLocationSettingsDialog || showSettingsDialog ||
                     showStatusDetail || crashExportMessage != null ||
-                    showOutputPathDialog || showAlbumSheet ||
-                    showLocationRecovery || showBrokenRepair
+                    showOutputPathDialog || showAlbumSheet
                 BackHandler(enabled = anyDialogOpen) { dismissTopDialog() }
                 PredictiveBackHandler(
                     enabled = hasReadPermission() && !ConvertCenter.isConverting &&
@@ -1228,12 +1132,6 @@ class MainActivity : ComponentActivity() {
                         }
                         .background(MaterialTheme.colorScheme.background)
                 ) {
-                    // 小尺寸 Glass 的独立采样层：壁纸只在后面录一次，控件不会被采进自己
-                    if (hazeAvailable()) {
-                        Box(Modifier.matchParentSize().glassHazeSource(appSmallGlassHazeState)) {
-                            GlassSamplingBackdrop(ambientPhoto)
-                        }
-                    }
                     // 目标界面：授权后带权限状态一起参与重组，权限授予时也有过渡动画
                     val targetScreen = pickScreen(
                         hasReadPermission(),
@@ -1401,7 +1299,7 @@ class MainActivity : ComponentActivity() {
                                     try {
                                         startActivity(
                                             Intent(Intent.ACTION_VIEW, Uri.parse(
-                                                "https://github.com/yuting-ou/YingZhongYing/releases/latest")))
+                                                "https://github.com/yuting-ou/VivoLivePhoto/releases/latest")))
                                     } catch (_: Exception) {
                                         ConvertCenter.statusText = "无法打开浏览器"
                                     }
@@ -1427,8 +1325,7 @@ class MainActivity : ComponentActivity() {
                                     it.done && it.lostGps && !it.failed
                                 },
                                 onReconvertLostGps = { reconvertLostGpsItems() },
-                                recoveredQueueCount = recoveredPendingCount(
-                                    recoveredItemIds, ConvertCenter.items),
+                                recoveredQueueCount = recoveredQueueCount,
                                 onReconvertItem = { ci -> reconvertOneItem(ci) },
                                 outputRelPath = outputRelPath,
                                 moveToCamera = moveToCamera,
@@ -1885,8 +1782,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // 系统“移除动画”可能在后台被修改，回到前台立即刷新统一动效判据
-        MotionPrefs.refreshSystem(this)
         // 从系统设置授予/收回位置权限后返回时刷新警示条状态
         locationDenied = !hasMediaLocationPermission()
         // 回到前台补一次系统栏图标明暗（闪屏退场/系统栏重建可能覆盖）
@@ -1909,23 +1804,16 @@ class MainActivity : ComponentActivity() {
         crashLogCount = CrashLog.count(this)
         batchLogCount = BatchLog.load(applicationContext).size
         MotionPrefs.refreshSystem(this)
-        resumePendingOperations()
-    }
-
-    private fun resumePendingOperations() {
-        if (!pendingOperationsReady || savedTrashDialogActive ||
-            ConvertCenter.isConverting || ConvertCenter.isFinalizing || trashRequestInFlight
-        ) return
-        when (ConvertCenter.pendingResumeAction()) {
-            com.vliveconvert.app.service.PendingResumeAction.DELETE -> {
-                trashRequestInFlight = true
-                lifecycleScope.launch(Dispatchers.IO) {
-                    requestDeleteOriginals(ConvertCenter.statusText)
-                }
+        // 前台服务完成批次后若攒下了待确认删除的原图（未授权所有文件访问路径），
+        // 在回到应用时统一拉起系统回收站确认弹窗
+        val pending = synchronized(ConvertCenter.pendingTrashUris) {
+            ConvertCenter.pendingTrashUris.isNotEmpty()
+        }
+        if (pending && !trashRequestInFlight && !ConvertCenter.isConverting) {
+            trashRequestInFlight = true
+            lifecycleScope.launch(Dispatchers.IO) {
+                requestDeleteOriginals(ConvertCenter.statusText)
             }
-            com.vliveconvert.app.service.PendingResumeAction.FINALIZE ->
-                finalizePendingMoves("恢复未完成的原名落地")
-            com.vliveconvert.app.service.PendingResumeAction.NONE -> Unit
         }
     }
 
@@ -2086,10 +1974,6 @@ class MainActivity : ComponentActivity() {
      * 用户本会话已明确选过「仍要转换」则不再重复打扰（批次汇总仍会如实报告）。
      */
     private fun startConvert() {
-        if (ConvertCenter.isFinalizing) {
-            ConvertCenter.statusText = "正在完成上一批的原名落地，请稍候"
-            return
-        }
         if (ConvertCenter.isConverting) return
         if (ConvertCenter.items.none { !it.done && !it.failed }) {
             // 这条必须说话：冷启动会恢复上次的队列，用户再选同一张会被按 id 去重，
@@ -2356,7 +2240,6 @@ class MainActivity : ComponentActivity() {
         withContext(Dispatchers.Main) { ConvertCenter.pendingTrashCount = 0 }
         if (all.isEmpty()) {
             trashRequestInFlight = false
-            resumePendingOperations()
             return
         }
         // 过滤已失效条目，避免请求抛异常（媒体库查询保持在 IO 线程）
@@ -2370,10 +2253,8 @@ class MainActivity : ComponentActivity() {
         }
         if (valid.isEmpty()) {
             trashRequestInFlight = false
-            ConvertCenter.persistPendingOperations(applicationContext)
             withContext(Dispatchers.Main) {
                 ConvertCenter.statusText = "$baseStatus；原图删除失败（无法访问原文件）"
-                resumePendingOperations()
             }
             return
         }
@@ -2392,7 +2273,6 @@ class MainActivity : ComponentActivity() {
             trashRequestInFlight = false
             lastTrashUris = emptyList()
             deleteRemainingUris = emptyList()
-            rewriteDeferredOnDeleteCancel()
             withContext(Dispatchers.Main) {
                 ConvertCenter.statusText = "$baseStatus；原图移入回收站失败（${e.message}）"
             }
@@ -2704,9 +2584,7 @@ class MainActivity : ComponentActivity() {
     private fun clearAllWithUndo() {
         val snapshot = ConvertCenter.itemsSnapshot()
         if (snapshot.isEmpty()) return
-        val recoveredSnapshot = recoveredItemIds
         ConvertCenter.items.clear()
-        recoveredItemIds = emptySet()
         ConvertCenter.clearQueue(applicationContext)
         ConvertCenter.statusText = "已清空"
         lifecycleScope.launch {
@@ -2721,7 +2599,6 @@ class MainActivity : ComponentActivity() {
                 val restored = merged.size - ConvertCenter.items.size
                 ConvertCenter.items.clear()
                 ConvertCenter.items.addAll(merged)
-                recoveredItemIds = recoveredSnapshot
                 ConvertCenter.persistQueue(applicationContext, merged)
                 ConvertCenter.statusText = "已恢复 $restored 张"
             }
@@ -3133,6 +3010,3 @@ internal fun BatchLogRow(e: BatchLogEntry, onOpen: ((String) -> Unit)? = null) {
         )
     }
 }
-
-internal fun recoveredPendingCount(recoveredIds: Set<Long>, items: List<ConvertItem>): Int =
-    items.count { !it.done && !it.failed && it.item.id in recoveredIds }

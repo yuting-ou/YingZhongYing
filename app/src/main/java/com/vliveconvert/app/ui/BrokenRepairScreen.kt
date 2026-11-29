@@ -1,5 +1,6 @@
 package com.vliveconvert.app.ui
 
+import androidx.activity.compose.BackHandler
 import dev.chrisbanes.haze.HazeState
 import com.vliveconvert.app.ui.theme.DesignTokens
 import androidx.compose.foundation.layout.Arrangement
@@ -173,7 +174,7 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
     }
 
     LaunchedEffect(Unit) { startScan() }
-    RepairBackHandler(busy = fixing, onBack = onBack)
+    BackHandler(enabled = !fixing) { onBack() }
 
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -350,8 +351,7 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .fillMaxWidth(),
             radius = 28.dp,
-            contentPadding = PaddingValues(DesignTokens.DockPadding),
-            level = GlassLevel.Thick
+            contentPadding = PaddingValues(DesignTokens.DockPadding)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GlassOutlineButton(

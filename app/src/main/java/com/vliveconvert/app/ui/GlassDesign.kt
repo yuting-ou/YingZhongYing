@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -58,7 +57,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.clipRect
 import com.vliveconvert.app.ui.theme.DesignTokens
 import com.vliveconvert.app.ui.theme.statusColors
-import com.vliveconvert.app.ui.motion.MotionTokens
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,7 +66,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.launch
-import kotlin.math.min
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,7 +77,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -90,7 +86,6 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -100,8 +95,6 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import android.os.Build
 import com.kyant.backdrop.backdrops.LayerBackdrop
@@ -114,17 +107,9 @@ import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.LocalHazePerformanceMode
-import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.HazeColorEffect
-import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.glass.GlassReducedMotionPolicy
-import dev.chrisbanes.haze.glass.GlassStyle
-import dev.chrisbanes.haze.glass.GlassTransformTarget
-import dev.chrisbanes.haze.glass.hazeGlass
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -194,36 +179,6 @@ fun Modifier.glassWallpaper(): Modifier {
     }
 }
 
-/**
- * 小控件 Glass 的专用采样背景。只画在屏幕背后的采样层，不会露到 UI 上。
- * 平滑渐变本身几乎看不出折射；一层极淡细点纹理让玻璃边缘有可读的折射细节。
- */
-@Composable
-fun Modifier.glassSamplingWallpaper(): Modifier {
-    val dark = isDarkGlass()
-    return glassWallpaper().glassSamplingTexture(dark)
-}
-
-internal fun Modifier.glassSamplingTexture(dark: Boolean): Modifier = drawBehind {
-    val color = if (dark) Color.White.copy(alpha = 0.035f) else Color.Black.copy(alpha = 0.028f)
-    val step = 18.dp.toPx()
-    val dotRadius = 0.45.dp.toPx()
-    var row = 0
-    var y = step / 2f
-    while (y < size.height && row < 120) {
-        var column = 0
-        var x = step / 2f
-        while (x < size.width && column < 60) {
-            val shift = if ((row + column) % 2 == 0) step * 0.25f else -step * 0.20f
-            drawCircle(color = color, radius = dotRadius, center = Offset(x + shift, y))
-            column++
-            x += step
-        }
-        row++
-        y += step
-    }
-}
-
 /** 玻璃面的修饰符：底、折射描边、环境阴影 */
 @Composable
 fun Modifier.glassSurface(radius: Dp = 26.dp): Modifier {
@@ -278,22 +233,13 @@ private fun isRobolectricRuntime(): Boolean =
     Build.FINGERPRINT.contains("robolectric", ignoreCase = true) ||
         Build.MODEL.contains("robolectric", ignoreCase = true)
 
-internal fun isEmulatorBuild(fingerprint: String, model: String, product: String): Boolean =
-    fingerprint.contains("sdk_", ignoreCase = true) ||
-        model.contains("Android SDK", ignoreCase = true) ||
-        product.contains("sdk_", ignoreCase = true)
-
-private fun isEmulatorRuntime(): Boolean =
-    isEmulatorBuild(Build.FINGERPRINT, Build.MODEL, Build.PRODUCT)
-
 @Composable
-internal fun hazeAvailable(): Boolean =
-    !LocalGlassCompatibility.current && !isRobolectricRuntime() &&
-        !isEmulatorRuntime() && LocalView.current.isHardwareAccelerated
+private fun hazeAvailable(): Boolean =
+    !isRobolectricRuntime() && LocalView.current.isHardwareAccelerated
 
 @Composable
 fun rememberGlassHazeState(): HazeState {
-    return rememberHazeState()
+    return rememberHazeState(blurEnabled = hazeAvailable())
 }
 
 /** 标记 Haze 的采样源（硬件加速时才真正记录图层） */
@@ -307,15 +253,6 @@ fun Modifier.glassHazeSource(state: HazeState): Modifier {
  * 页面内容录进一个 GraphicsLayer，玻璃卡按自己的位置取出背景并做 SDF 折射。
  */
 val LocalGlassBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
-
-/** 当前页 Haze 源；小尺寸 Glass 采样真实背景用 */
-internal val LocalGlassHazeState = staticCompositionLocalOf<HazeState?> { null }
-
-/** 兼容模式：关闭 Backdrop/Haze 实时折射，只保留安全玻璃膜 */
-internal val LocalGlassCompatibility = compositionLocalOf { false }
-
-/** 照片氛围：玻璃采样当前首选照片，页面本身仍使用原壁纸 */
-internal val LocalGlassPhotoAmbient = compositionLocalOf { false }
 
 /**
  * 当前页是否把自己的内容注册成折射采样源。
@@ -343,12 +280,7 @@ fun GlassScrollPauseScope(
         .getSharedPreferences("vliveconvert", 0)
         .getBoolean("perf_pause_glass_scroll", false)
     val paused = enabled && scrollStates.any { it.isScrollInProgress }
-    val inheritedHazeMode = LocalHazePerformanceMode.current
-    CompositionLocalProvider(
-        LocalGlassScrollPaused provides paused,
-        LocalHazePerformanceMode provides if (paused) HazePerformanceMode.Performance else inheritedHazeMode,
-        content = content
-    )
+    CompositionLocalProvider(LocalGlassScrollPaused provides paused, content = content)
 }
 
 /** 当前光学成本系数：blur/lens 缩放 + 是否色散。默认(标准+不滚动)=(1,1,true)。 */
@@ -369,55 +301,6 @@ internal fun glassSurfaceAlpha(dark: Boolean, dense: Boolean, liquid: Boolean): 
     liquid -> if (dark) 0.60f else 0.46f
     dark -> 0.66f
     else -> 0.52f
-}
-
-internal data class GlassFill(val top: Float, val bottom: Float, val dimming: Float)
-
-internal fun glassFill(
-    level: GlassLevel,
-    dark: Boolean,
-    hazeEnabled: Boolean,
-    dense: Boolean
-): GlassFill = when (level) {
-    GlassLevel.Thin -> if (hazeEnabled) {
-        GlassFill(if (dark) 0.38f else 0.18f, if (dark) 0.24f else 0.06f, 0f)
-    } else {
-        GlassFill(if (dark) 0.84f else 0.78f, if (dark) 0.72f else 0.64f, 0f)
-    }
-    GlassLevel.Regular -> if (hazeEnabled) {
-        GlassFill(
-            if (dense && dark) 0.96f else if (dense) 0.92f else if (dark) 0.56f else 0.30f,
-            if (dense && dark) 0.94f else if (dense) 0.88f else if (dark) 0.42f else 0.10f,
-            0.02f
-        )
-    } else {
-        GlassFill(if (dark) 0.92f else 0.88f, if (dark) 0.80f else 0.74f, 0.02f)
-    }
-    GlassLevel.Thick -> if (hazeEnabled) {
-        GlassFill(if (dark) 0.72f else 0.52f, if (dark) 0.58f else 0.32f, 0.08f)
-    } else {
-        GlassFill(if (dark) 0.96f else 0.94f, if (dark) 0.88f else 0.84f, 0.08f)
-    }
-}
-
-internal data class GlassLevelOptics(
-    val blurDp: Float,
-    val refractionHeightDp: Float,
-    val refractionAmountDp: Float,
-    val highlightAlpha: Float,
-    val chromatic: Boolean
-)
-
-internal fun glassLevelOptics(level: GlassLevel): GlassLevelOptics = when (level) {
-    GlassLevel.Thin -> GlassLevelOptics(18f, 14f, 26f, 0.42f, chromatic = false)
-    GlassLevel.Regular -> GlassLevelOptics(24f, 22f, 40f, 0.60f, chromatic = true)
-    GlassLevel.Thick -> GlassLevelOptics(34f, 18f, 32f, 0.74f, chromatic = true)
-}
-
-internal fun glassLevelSurfaceAlpha(level: GlassLevel, dark: Boolean): Float = when (level) {
-    GlassLevel.Thin -> if (dark) 0.42f else 0.30f
-    GlassLevel.Regular -> glassSurfaceAlpha(dark, dense = false, liquid = false)
-    GlassLevel.Thick -> if (dark) 0.86f else 0.82f
 }
 
 /** 页面内容的采样源：有折射层时用 LayerBackdrop，否则退回 Haze */
@@ -443,24 +326,11 @@ fun HazeGlassCard(
     dense: Boolean = false,
     /** 浮动 Dock 专用：更深的边缘透镜 + 跟随触点的镜面高光（「更液态」） */
     liquid: Boolean = false,
-    /** 语义材质层级；null 保持既有 dense/liquid 调用方行为 */
-    level: GlassLevel? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val backdrop = LocalGlassBackdrop.current
-    val resolvedLevel = GlassSafety.resolveLevel(dense, liquid, level)
-    val density = LocalDensity.current
-    var shortSideDp by remember { mutableStateOf(0f) }
-    val measuredModifier = modifier.onSizeChanged { size ->
-        shortSideDp = with(density) { min(size.width, size.height).toDp().value }
-    }
-    val useBackdrop = backdrop != null && GlassSafety.allowsBackdrop(
-        level = resolvedLevel,
-        shortSideDp = shortSideDp,
-        hardwareAvailable = hazeAvailable()
-    )
-    if (useBackdrop) {
-        LensGlassCard(backdrop!!, measuredModifier, radius, contentPadding, dense, liquid, level, content)
+    if (backdrop != null && hazeAvailable()) {
+        LensGlassCard(backdrop, modifier, radius, contentPadding, dense, liquid, content)
         return
     }
     val hazeEnabled = hazeAvailable()
@@ -468,13 +338,33 @@ fun HazeGlassCard(
     val shape = continuousShape(radius)
     val base = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
     // 有真实模糊时白膜必须更薄，否则会把背景糊成一块白板
-    val fill = glassFill(resolvedLevel, dark, hazeEnabled, dense)
-    val fillTop = base.copy(alpha = fill.top)
-    val fillBottom = base.copy(alpha = fill.bottom)
+    val fillTop = base.copy(alpha = if (hazeEnabled) {
+        // 深色主题要走「暗烟玻璃」：照片的高亮会透上来，浅色文字必须压暗底才能读。
+        // 弹窗（dense）文字密集，比浮动 Dock 更不透明，避免背后大字透上来抢读。
+        when {
+            dense && dark -> 0.96f
+            dense -> 0.92f
+            dark -> 0.56f
+            else -> 0.30f
+        }
+    } else {
+        // 非硬件加速回退：浮动 Dock 会压在列表上，必须足够不透明才不露出底下文字
+        if (dark) 0.92f else 0.88f
+    })
+    val fillBottom = base.copy(alpha = if (hazeEnabled) {
+        when {
+            dense && dark -> 0.94f
+            dense -> 0.88f
+            dark -> 0.42f
+            else -> 0.10f
+        }
+    } else {
+        if (dark) 0.80f else 0.74f
+    })
     val edgeTop = Color.White.copy(alpha = if (dark) 0.26f else 0.95f)
     val edgeBottom = Color.White.copy(alpha = if (dark) 0.06f else 0.26f)
     Box(
-        measuredModifier
+        modifier
             .shadow(18.dp, shape, clip = false,
                 ambientColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.16f),
                 spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.12f))
@@ -482,29 +372,12 @@ fun HazeGlassCard(
     ) {
         if (hazeEnabled) {
             val (hazeBlurScale, _, _) = glassOptics()
-            val blurStyle = remember(dark, dense, base, hazeBlurScale, level, fill.dimming) {
-                HazeBlurStyle {
-                    val blurRadius = if (level != null) {
-                        glassLevelOptics(level).blurDp.dp * hazeBlurScale
-                    } else {
-                        (if (dense) 40.dp else 24.dp) * hazeBlurScale
-                    }
-                    blurRadius(blurRadius)
-                    noiseFactor(0.05f)
-                    colorEffects(
-                        listOf(HazeColorEffect.tint(base.copy(
-                            alpha = (if (dark) 0.20f else 0.06f) + fill.dimming
-                        )))
-                    )
-                    fallbackColorEffect(
-                        HazeColorEffect.tint(base.copy(alpha = if (dark) 0.72f else 0.62f))
-                    )
-                }
-            }
-            Box(Modifier.matchParentSize().hazeBlur(
-                input = HazeInput.Sources(hazeState),
-                style = blurStyle
-            ))
+            Box(Modifier.matchParentSize().hazeEffect(hazeState) {
+                blurRadius = (if (dense) 40.dp else 24.dp) * hazeBlurScale
+                noiseFactor = 0.05f
+                tints = listOf(HazeTint(base.copy(alpha = if (dark) 0.20f else 0.06f)))
+                fallbackTint = HazeTint(base.copy(alpha = if (dark) 0.72f else 0.62f))
+            })
         }
         Box(Modifier.matchParentSize()
             .background(Brush.verticalGradient(listOf(fillTop, fillBottom))))
@@ -532,40 +405,32 @@ private fun LensGlassCard(
     contentPadding: PaddingValues,
     dense: Boolean,
     liquid: Boolean,
-    level: GlassLevel?,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val dark = isDarkGlass()
     val shape = continuousShape(radius)
     val base = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
     // 玻璃中心要留出显示背景的余量；文字密集的弹窗膜更厚
-    val surfaceAlpha = if (level != null) glassLevelSurfaceAlpha(level, dark)
-    else glassSurfaceAlpha(dark, dense, liquid)
+    val surfaceAlpha = glassSurfaceAlpha(dark, dense, liquid)
     // 画质档位/滚动降成本：只缩放光学强度，默认(1,1)与旧观感完全一致
     val (blurScale, lensScale, chromaticOn) = glassOptics()
-    val material = level?.let { glassLevelOptics(it) }
     // 液态 Dock：边缘透镜更深（折射高度/位移更大）、更清澈（模糊更少）、高光更锐
-    val blurRadius = (material?.blurDp?.dp ?: when {
+    val blurRadius = when {
         dense -> 18.dp
         liquid -> 14.dp
         else -> 18.dp
-    }) * blurScale
-    val refractionHeight = (material?.refractionHeightDp?.dp ?: when {
+    } * blurScale
+    val refractionHeight = when {
         dense -> 24.dp
         liquid -> 28.dp
         else -> 22.dp
-    }) * lensScale
-    val refractionAmount = (material?.refractionAmountDp?.dp ?: when {
+    } * lensScale
+    val refractionAmount = when {
         dense -> 44.dp
         liquid -> 52.dp
         else -> 40.dp
-    }) * lensScale
-    val highlight = if (material != null) {
-        Highlight.Default.copy(
-            width = if (level == GlassLevel.Thin) 0.8.dp else 1.2.dp,
-            alpha = if (dark) material.highlightAlpha * 0.78f else material.highlightAlpha
-        )
-    } else if (dense) {
+    } * lensScale
+    val highlight = if (dense) {
         Highlight.Plain.copy(width = 0.8.dp,
             alpha = if (dark) 0.28f else 0.36f)
     } else {
@@ -596,7 +461,7 @@ private fun LensGlassCard(
                         refractionHeight = refractionHeight.toPx(),
                         refractionAmount = refractionAmount.toPx(),
                         depthEffect = true,
-                        chromaticAberration = chromaticOn && (material?.chromatic ?: !dense)
+                        chromaticAberration = chromaticOn && !dense
                     )
                 }
                 if (dense && !dark) {
@@ -648,7 +513,6 @@ fun GlassDialog(
 ) {
     val dark = isDarkGlass()
     val reduceMotion = LocalReduceMotion.current
-    val hapticFeedback = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val latestOnDismiss = rememberUpdatedState(onDismissRequest)
     val latestOnConfirm = rememberUpdatedState(onConfirm)
@@ -706,8 +570,7 @@ fun GlassDialog(
                 .pointerInput(Unit) { detectTapGestures { } },
             radius = 28.dp,
             contentPadding = PaddingValues(20.dp),
-            dense = true,
-            level = GlassLevel.Thick
+            dense = true
         ) {
             Column(
                 Modifier
@@ -742,12 +605,9 @@ fun GlassDialog(
                         Spacer(Modifier.width(6.dp))
                     }
                     if (confirmLabel != null) {
-                        GlassDialogPrimaryButton(confirmLabel, enabled = !dismissing) {
-                            if (!dismissing) {
-                                latestOnConfirm.value?.let { action ->
-                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                                    dismissThen { action() }
-                                }
+                        GlassDialogPrimaryButton(confirmLabel) {
+                            latestOnConfirm.value?.let { action ->
+                                dismissThen { action() }
                             }
                         }
                     }
@@ -758,20 +618,14 @@ fun GlassDialog(
 }
 
 @Composable
-private fun GlassDialogPrimaryButton(text: String, enabled: Boolean, onClick: () -> Unit) {
+private fun GlassDialogPrimaryButton(text: String, onClick: () -> Unit) {
     val primary = MaterialTheme.colorScheme.primary
     val contentColor = if (primary.luminance() > 0.42f)
         MaterialTheme.colorScheme.onPrimary else Color.White
     val interaction = remember { MutableInteractionSource() }
-    val pressScale by rememberPressScale(interaction, pressedScale = 0.97f)
     Box(
         Modifier
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-                alpha = if (enabled) 1f else 0.55f
-            }
-            .heightIn(min = 48.dp)
+            .heightIn(min = 40.dp)
             .clip(CircleShape)
             .shadow(10.dp, CircleShape, clip = false,
                 ambientColor = primary.copy(alpha = 0.35f),
@@ -779,7 +633,8 @@ private fun GlassDialogPrimaryButton(text: String, enabled: Boolean, onClick: ()
             .background(Brush.verticalGradient(listOf(
                 lerp(primary, Color.White, 0.18f), primary)))
             .border(1.dp, Color.White.copy(alpha = 0.60f), CircleShape)
-            .clickableNoRipple(onClick, interaction, enabled)
+            .clickable(interactionSource = interaction,
+                indication = LocalIndication.current, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -791,16 +646,12 @@ private fun GlassDialogPrimaryButton(text: String, enabled: Boolean, onClick: ()
 @Composable
 private fun GlassDialogSecondaryButton(text: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val pressScale by rememberPressScale(interaction, pressedScale = 0.98f)
     Box(
         Modifier
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .heightIn(min = 48.dp)
+            .heightIn(min = 40.dp)
             .clip(CircleShape)
-            .clickableNoRipple(onClick, interaction)
+            .clickable(interactionSource = interaction,
+                indication = LocalIndication.current, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -1054,40 +905,16 @@ fun GlassIconTile(
     content: @Composable BoxScope.() -> Unit
 ) {
     val dark = isDarkGlass()
-    val reduceMotion = LocalReduceMotion.current
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by rememberPressScale(interaction, pressedScale = 1.06f)
-    val dispersion = animateGlassDispersion(pressed)
-    val touch = rememberGlassPressPosition(
-        interactionSource = interaction,
-        targetSize = 48.dp.coerceAtLeast(size),
-        visualSize = size
-    )
+    val scale by rememberPressScale(interaction, pressedScale = 0.92f)
     // 圆角并入全局体系：磁贴 = min(12dp, 34%)，与缩略图(12dp)同心于 24dp 卡片；
     // cornerFraction >= 0.5 表示显式要圆（播放角标等圆形语义）
-    val tileRadius = if (cornerFraction >= 0.5f) size / 2f
-                     else minOf(12.dp, size * cornerFraction)
-    val shape = if (cornerFraction >= 0.5f) CircleShape else continuousShape(tileRadius)
-    val chromatic = glassOptics().third
-    val haze = LocalGlassHazeState.current
-    val hazeOn = onClick != null && haze != null && hazeAvailable()
-    val glassStyle = remember(dark, tint, tileRadius, chromatic) {
-        GlassStyle.regular.then {
-            shape(RoundedCornerShape(tileRadius))
-            tint((tint ?: Color.White).copy(alpha = 0.08f))
-            chromaticAberrationStrength(if (chromatic) 0.035f else 0f)
-            pressed {
-                refractionMultiplier(1.30f)
-                lightingIntensity(0.80f)
-            }
-        }
-    }
-    val glassAlpha = if (hazeOn) 0.52f else 1f
-    val top = if (tint != null) tint.copy(alpha = (if (dark) 0.34f else 0.26f) * glassAlpha)
-              else Color.White.copy(alpha = (if (dark) 0.16f else 0.72f) * glassAlpha)
-    val bottom = if (tint != null) tint.copy(alpha = (if (dark) 0.12f else 0.08f) * glassAlpha)
-                 else Color.White.copy(alpha = (if (dark) 0.08f else 0.34f) * glassAlpha)
+    val shape = if (cornerFraction >= 0.5f) CircleShape
+                else continuousShape(minOf(12.dp, size * cornerFraction))
+    val top = if (tint != null) tint.copy(alpha = if (dark) 0.34f else 0.26f)
+              else Color.White.copy(alpha = if (dark) 0.16f else 0.72f)
+    val bottom = if (tint != null) tint.copy(alpha = if (dark) 0.12f else 0.08f)
+                 else Color.White.copy(alpha = if (dark) 0.08f else 0.34f)
     val edgeTop = Color.White.copy(alpha = if (dark) 0.28f else 0.95f)
     val edgeBottom = Color.White.copy(alpha = if (dark) 0.06f else 0.30f)
     val tile = Modifier
@@ -1100,32 +927,8 @@ fun GlassIconTile(
             ambientColor = Color.Black.copy(alpha = 0.12f),
             spotColor = Color.Black.copy(alpha = 0.08f))
         .clip(shape)
-        .then(
-            if (hazeOn) {
-                Modifier.hazeGlass(
-                    input = HazeInput.Sources(haze!!),
-                    style = glassStyle,
-                    interactionSource = interaction,
-                    interactionTransformTarget = GlassTransformTarget.MaterialOnly,
-                    interactionReducedMotionPolicy = if (reduceMotion) {
-                        GlassReducedMotionPolicy.Reduced
-                    } else {
-                        GlassReducedMotionPolicy.System
-                    }
-                )
-            } else {
-                Modifier
-            }
-        )
         .background(Brush.verticalGradient(listOf(top, bottom)))
         .border(1.dp, Brush.verticalGradient(listOf(edgeTop, edgeBottom)), shape)
-        .glassPressDispersion(
-            intensity = dispersion,
-            radius = tileRadius,
-            dark = dark,
-            touch = touch,
-            chromatic = chromatic
-        )
     // 外层占位 = 视觉尺寸（布局不因热区扩张而移动）；点击命中走居中的 48dp
     // 透明代理，溢出部分仍可命中（祖先无 clip）。按压缩放经同一 interactionSource。
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
@@ -1208,11 +1011,7 @@ fun GlossyButton(
     val top = lerp(primary, Color.White, 0.18f)
     val bottom = lerp(primary, Color.Black, 0.12f)
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by rememberPressScale(interaction, pressedScale = 1.015f)
-    val dispersion = animateGlassDispersion(pressed)
-    val touch = rememberGlassPressPosition(interaction)
-    val chromatic = glassOptics().third
+    val scale by rememberPressScale(interaction, pressedScale = 0.975f)
     Box(
         modifier
             .fillMaxWidth()
@@ -1228,14 +1027,6 @@ fun GlossyButton(
             .background(Brush.verticalGradient(listOf(top, bottom)))
             .border(1.dp, Brush.verticalGradient(
                 listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.18f))), CircleShape)
-            .glassPressDispersion(
-                intensity = dispersion,
-                radius = 27.dp,
-                dark = isDarkGlass(),
-                touch = touch,
-                chromatic = chromatic,
-                strength = 0.55f
-            )
             .clickable(interactionSource = interaction, indication = LocalIndication.current) { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -1255,11 +1046,7 @@ fun GlassOutlineButton(
     modifier: Modifier = Modifier
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by rememberPressScale(interaction, pressedScale = 1.015f)
-    val dispersion = animateGlassDispersion(pressed)
-    val touch = rememberGlassPressPosition(interaction)
-    val chromatic = glassOptics().third
+    val scale by rememberPressScale(interaction, pressedScale = 0.975f)
     Box(
         modifier
             .fillMaxWidth()
@@ -1271,14 +1058,6 @@ fun GlassOutlineButton(
             .clip(CircleShape)
             .background(color.copy(alpha = 0.10f))
             .border(1.dp, color.copy(alpha = 0.28f), CircleShape)
-            .glassPressDispersion(
-                intensity = dispersion,
-                radius = 24.dp,
-                dark = isDarkGlass(),
-                touch = touch,
-                chromatic = chromatic,
-                strength = 0.8f
-            )
             .clickable(interactionSource = interaction, indication = LocalIndication.current) { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -1321,31 +1100,13 @@ fun GlassPill(
     onClick: (() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by rememberPressScale(interaction, pressedScale = 1.03f)
-    val dispersion = animateGlassDispersion(onClick != null && pressed)
-    val touch = rememberGlassPressPosition(interaction)
-    val chromatic = glassOptics().third
     val base = modifier
         .height(34.dp)
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
         .glassSurface(radius = 17.dp)
-        .glassPressDispersion(
-            intensity = dispersion,
-            radius = 17.dp,
-            dark = isDarkGlass(),
-            touch = touch,
-            chromatic = chromatic,
-            strength = 0.8f
-        )
     Box(
         if (onClick != null) {
             base.clickable(onClick = onClick, indication = LocalIndication.current,
-                interactionSource = interaction)
+                interactionSource = remember { MutableInteractionSource() })
         } else base,
         contentAlignment = Alignment.Center
     ) {

@@ -3,12 +3,7 @@ package com.vliveconvert.app.picker
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -28,10 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -55,7 +47,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -67,6 +58,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -85,13 +79,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -115,8 +107,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
@@ -124,14 +114,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
 import com.vliveconvert.app.ui.CircleTriCheckbox
 import com.vliveconvert.app.ui.GlassDivider
-import com.vliveconvert.app.ui.GlassLevel
 import com.vliveconvert.app.ui.GlassScrollPauseScope
 import com.vliveconvert.app.ui.GlossyButton
 import com.vliveconvert.app.ui.GlassTextField
@@ -139,16 +126,12 @@ import com.vliveconvert.app.ui.HazeGlassCard
 import com.vliveconvert.app.ui.EaseOutStrong
 import com.vliveconvert.app.ui.GlassIconTile
 import com.vliveconvert.app.ui.GlassIndeterminateBar
-import com.vliveconvert.app.ui.GlassEmptyErrorState
-import com.vliveconvert.app.ui.GlassLoadingSkeleton
-import com.vliveconvert.app.ui.StateCrossfade
 import com.vliveconvert.app.ui.glassBackdropSource
 import com.vliveconvert.app.ui.glassSurface
 import com.vliveconvert.app.ui.glassWallpaper
 import com.vliveconvert.app.ui.rememberGlassHazeState
 import com.vliveconvert.app.ui.rememberPressScale
 import dev.chrisbanes.haze.HazeState
-import com.vliveconvert.app.ui.motion.MotionTokens
 import com.vliveconvert.app.ui.theme.DesignTokens
 import com.vliveconvert.app.ui.MediaThumbnail
 import com.vliveconvert.app.ui.clickableNoRipple
@@ -159,7 +142,6 @@ import com.vliveconvert.app.ui.dateLabel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -186,7 +168,6 @@ internal fun filterByDateRange(items: List<MediaItem>, days: Int, nowMs: Long): 
     return items.filter { it.sortTime >= cutoff }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun PickerScreen(
     albums: List<AlbumInfo>,
@@ -253,11 +234,6 @@ fun PickerScreen(
     // 切换相册即清空（搜索是「在本相册里找」的心智模型）
     var searchQuery by remember(bucketId) { mutableStateOf("") }
     var previewIndex by remember(bucketId) { mutableStateOf<Int?>(null) }
-    var lastPreviewIndex by remember(bucketId) { mutableStateOf<Int?>(null) }
-    var viewerBackAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    BackHandler(enabled = previewIndex != null) {
-        viewerBackAction?.invoke() ?: run { previewIndex = null }
-    }
     // 搜索范围：默认当前相册；「全部相册」走全库查询（去抖 400ms，候选逐一校验伴生 mp4）
     var searchScopeAll by remember(bucketId) { mutableStateOf(false) }
     // 日期范围：0=不限、7、30
@@ -380,7 +356,6 @@ fun PickerScreen(
     }
 
     GlassScrollPauseScope(gridState) {
-    SharedTransitionLayout {
     Box(Modifier.fillMaxSize()) {
         // 壁纸 + 网格是 Haze 的采样源；浮动导航不在源里，
         // 否则玻璃会把自己也采进背景，形成反馈
@@ -396,94 +371,129 @@ fun PickerScreen(
                     .statusBarsPadding()
                     .navigationBarsPadding()
             ) {
-                val contentState = when {
-                    results == null -> PickerContentState.NoAlbum
-                    state?.error != null && !running && !globalMode -> PickerContentState.Error
-                    showsAlbumEmptyState(results.isEmpty(), running, globalMode) ->
-                        PickerContentState.EmptyAlbum
-                    busy && visible.isEmpty() -> PickerContentState.Loading
-                    visible.isEmpty() -> PickerContentState.EmptySearch
-                    else -> PickerContentState.Content
-                }
-                StateCrossfade(
-                    targetState = contentState,
-                    modifier = Modifier.fillMaxSize(),
-                    label = "pickerContent"
-                ) { current ->
-                    when (current) {
-                        PickerContentState.NoAlbum -> GlassEmptyErrorState(
-                            title = "没有可用相册",
-                            description = "返回后重新进入选择器重试；若反复出现，请检查存储权限是否完整",
-                            modifier = Modifier.fillMaxSize().padding(top = headerHeight)
+                when {
+                    results == null -> Column(
+                        Modifier.fillMaxSize().padding(top = headerHeight),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            Icons.Filled.Info,
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        PickerContentState.Error -> GlassEmptyErrorState(
-                            title = "扫描相册失败",
-                            description = state?.error.orEmpty(),
-                            modifier = Modifier.fillMaxSize()
-                                .padding(top = headerHeight + 14.dp, bottom = 48.dp),
-                            error = true,
-                            actionLabel = "重新扫描",
-                            onAction = { bucketId?.let { scanner.retry(it, scannerScope) } }
+                        Spacer(Modifier.height(12.dp))
+                        Text("没有可用相册", style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(4.dp))
+                        Text("返回后重新进入选择器重试；若反复出现，请检查存储权限是否完整",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    state?.error != null && !running && !globalMode -> Column(
+                        Modifier.fillMaxSize()
+                            .padding(top = headerHeight + 14.dp, bottom = 48.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            Icons.Filled.Warning,
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp),
+                            tint = MaterialTheme.colorScheme.error
                         )
-                        PickerContentState.Loading -> Column(
-                            Modifier.fillMaxSize()
-                                .padding(top = headerHeight + 14.dp, bottom = 48.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            GlassLoadingSkeleton(
-                                Modifier.fillMaxWidth().padding(horizontal = 32.dp)
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            Text(
-                                if (globalMode) "正在搜索全部相册…" else "正在读取相册…",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        PickerContentState.EmptyAlbum -> GlassEmptyErrorState(
-                            title = "没有找到双文件实况照片",
-                            description = "拍摄时请保持相机的「实况」开关开启",
-                            modifier = Modifier.fillMaxSize()
-                                .padding(top = headerHeight + 14.dp, bottom = 48.dp)
-                        )
-                        PickerContentState.EmptySearch -> GlassEmptyErrorState(
-                            title = if (globalSearchError) "全库搜索失败" else "没有匹配的照片",
-                            description = if (globalSearchError) "请重试或换个文件名关键词"
-                            else "换个文件名关键词试试",
-                            modifier = Modifier.fillMaxSize()
-                                .padding(top = headerHeight + 14.dp, bottom = 48.dp),
-                            error = globalSearchError
-                        )
-                        PickerContentState.Content -> AlbumGridPage(
-                            sections = sections,
-                            gridState = gridState,
-                            selectedIds = selectedIds,
-                            selectedIndex = selectedIndex,
-                            onToggle = toggleItem,
-                            onToggleGroup = toggleGroup,
-                            onPreview = { item ->
-                                val idx = visible.indexOf(item)
-                                if (idx >= 0) {
-                                    // 搜索后进预览时键盘不收会盖住底部玻璃选图栏
-                                    focusManager.clearFocus()
-                                    keyboardController?.hide()
-                                    lastPreviewIndex = idx
-                                    previewIndex = idx
+                        Spacer(Modifier.height(12.dp))
+                        Text("扫描相册失败", style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(4.dp))
+                        Text(state?.error ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            "重新扫描",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(continuousShape(8.dp))
+                                .clickable {
+                                    bucketId?.let { scanner.retry(it, scannerScope) }
                                 }
-                            },
-                            running = running && !globalMode && total > 0,
-                            // 「已转」角标此前从未接上（默认恒 false，只有筛选生效）：一并接上
-                            isConverted = convertedChecker,
-                            isAdded = { it.id in addedIds },
-                            previewKey = previewIndex?.let { visible.getOrNull(it)?.key },
-                            contentPadding = PaddingValues(
-                                start = DesignTokens.ScreenHMargin, end = DesignTokens.ScreenHMargin,
-                                // 多留 20dp 呼吸区：12dp 时首行贴着悬浮面板的阴影带，
-                                // 流式扫描时新结果一帧帧顶上来，像被「选择照片」面板压住
-                                top = headerHeight + 20.dp, bottom = 120.dp)
+                                .padding(horizontal = 24.dp, vertical = 12.dp)
                         )
                     }
+                    showsAlbumEmptyState(results.isEmpty(), running, globalMode) -> Column(
+                        Modifier.fillMaxSize()
+                            .padding(top = headerHeight + 14.dp, bottom = 48.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            Icons.Filled.Info,
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text("没有找到双文件实况照片", style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(4.dp))
+                        Text("拍摄时请保持相机的「实况」开关开启",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    visible.isEmpty() && !busy -> Column(
+                        Modifier.fillMaxSize()
+                            .padding(top = headerHeight + 14.dp, bottom = 48.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            Icons.Filled.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            if (globalSearchError) "全库搜索失败" else "没有匹配的照片",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            if (globalSearchError) "请重试或换个文件名关键词" else "换个文件名关键词试试",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    else -> AlbumGridPage(
+                        sections = sections,
+                        gridState = gridState,
+                        selectedIds = selectedIds,
+                        selectedIndex = selectedIndex,
+                        onToggle = toggleItem,
+                        onToggleGroup = toggleGroup,
+                        onPreview = { item ->
+                            val idx = visible.indexOf(item)
+                            if (idx >= 0) {
+                                // 搜索后进预览时键盘不收会盖住底部玻璃选图栏
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                previewIndex = idx
+                            }
+                        },
+                        running = running && !globalMode && total > 0,
+                        // 「已转」角标此前从未接上（默认恒 false，只有筛选生效）：一并接上
+                        isConverted = convertedChecker,
+                        isAdded = { it.id in addedIds },
+                        contentPadding = PaddingValues(
+                            start = DesignTokens.ScreenHMargin, end = DesignTokens.ScreenHMargin,
+                            // 多留 20dp 呼吸区：12dp 时首行贴着悬浮面板的阴影带，
+                            // 流式扫描时新结果一帧帧顶上来，像被「选择照片」面板压住
+                            top = headerHeight + 20.dp, bottom = 120.dp)
+                    )
                 }
             }
         }
@@ -504,8 +514,7 @@ fun PickerScreen(
                         if (h != headerHeight) headerHeight = h
                     },
                 radius = 28.dp,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                level = GlassLevel.Thin
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Box(
                     Modifier.fillMaxWidth().heightIn(min = 40.dp),
@@ -691,8 +700,7 @@ fun PickerScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .fillMaxWidth(),
             radius = 28.dp,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-            level = GlassLevel.Thick
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (emptyAddHint && selected.isEmpty()) {
@@ -748,25 +756,15 @@ fun PickerScreen(
             )
         }
 
-        AnimatedVisibility(
-            visible = previewIndex != null,
-            enter = fadeIn(if (reduceMotion) snap() else tween(160, easing = EaseOutStrong)),
-            exit = fadeOut(if (reduceMotion) snap() else tween(120))
-        ) {
-            val index = lastPreviewIndex ?: return@AnimatedVisibility
-            val item = visible.getOrNull(index) ?: return@AnimatedVisibility
+        previewIndex?.let { index ->
             OriginalViewer(
                 items = visible,
                 initialIndex = index,
-                sharedState = rememberSharedContentState(item.key),
-                animatedVisibilityScope = this,
                 selectedIds = selectedIds,
                 onToggleSelected = toggleItem,
-                onBackActionChanged = { viewerBackAction = it },
                 onClose = { previewIndex = null }
             )
         }
-    }
     }
     }
 }
@@ -782,13 +780,6 @@ private fun AlbumSheet(
     onSelect: (AlbumInfo) -> Unit
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val reduceMotion = LocalReduceMotion.current
-    val scope = rememberCoroutineScope()
-    var dragOffset by remember { mutableFloatStateOf(0f) }
-    val dismissThresholdPx = with(LocalDensity.current) { 96.dp.toPx() }
-    val dragState = rememberDraggableState { delta ->
-        dragOffset = (dragOffset + delta).coerceAtLeast(0f)
-    }
     BackHandler(enabled = true) { onDismiss() }
     BoxWithConstraints(
         Modifier
@@ -805,34 +796,11 @@ private fun AlbumSheet(
                 .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
                 .fillMaxWidth()
                 .heightIn(max = maxHeight * 0.72f)
-                .offset { IntOffset(0, dragOffset.roundToInt()) }
-                .testTag("album_sheet")
                 .pointerInput(Unit) { detectTapGestures { } },
             radius = 28.dp,
-            contentPadding = PaddingValues(16.dp),
-            level = GlassLevel.Thick
+            contentPadding = PaddingValues(16.dp)
         ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .draggable(
-                        state = dragState,
-                        orientation = Orientation.Vertical,
-                        onDragStopped = {
-                            if (dragOffset >= dismissThresholdPx) {
-                                onDismiss()
-                            } else {
-                                scope.launch {
-                                    Animatable(dragOffset).animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = if (reduceMotion) snap() else MotionTokens.Standard
-                                    )
-                                }
-                            }
-                        }
-                    ),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "选择相册",
                     style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
@@ -876,37 +844,13 @@ private fun AlbumSheetRow(
     onClick: () -> Unit
 ) {
     val resolver = LocalContext.current.contentResolver
-    val reduceMotion = LocalReduceMotion.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressScale by rememberPressScale(interaction, pressedScale = 0.98f)
-    val selectedScale by animateFloatAsState(
-        targetValue = if (selected) 0.99f else 1f,
-        animationSpec = if (reduceMotion) snap() else MotionTokens.Snappy,
-        label = "albumSelectedScale"
-    )
-    val background by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-        else Color.Transparent,
-        animationSpec = if (reduceMotion) snap() else tween(MotionTokens.FastMs),
-        label = "albumBackground"
-    )
     Row(
         Modifier
             .fillMaxWidth()
-            .testTag("album_chip_${album.bucketId}")
-            .graphicsLayer {
-                scaleX = selectedScale * pressScale
-                scaleY = selectedScale * pressScale
-            }
             .clip(continuousShape(12.dp))
-            .background(background)
-            .selectable(
-                selected = selected,
-                role = Role.Tab,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            )
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        else Color.Transparent)
+            .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -945,11 +889,8 @@ private fun AlbumSheetRow(
  */
 private data class PickerSection(val key: String, val items: List<MediaItem>)
 
-private enum class PickerContentState { NoAlbum, Error, Loading, EmptyAlbum, EmptySearch, Content }
-
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun SharedTransitionScope.AlbumGridPage(
+private fun AlbumGridPage(
     sections: List<PickerSection>,
     gridState: LazyGridState,
     selectedIds: Set<Long>,
@@ -959,7 +900,6 @@ private fun SharedTransitionScope.AlbumGridPage(
     onPreview: (MediaItem) -> Unit,
     isConverted: (MediaItem) -> Boolean = { false },
     isAdded: (MediaItem) -> Boolean = { false },
-    previewKey: String?,
     running: Boolean,
     contentPadding: PaddingValues = PaddingValues()
 ) {
@@ -1000,7 +940,6 @@ private fun SharedTransitionScope.AlbumGridPage(
                 )
             }
             items(section.items, key = { it.key }, contentType = { "photo" }) { item ->
-                val sharedState = rememberSharedContentState(item.key)
                 GridCell(
                     modifier = Modifier.animateItem(
                         fadeInSpec = if (reduceMotion) null else tween(220, easing = EaseOutStrong),
@@ -1013,8 +952,6 @@ private fun SharedTransitionScope.AlbumGridPage(
                     selectionIndex = selectedIndex[item.id] ?: -1,
                     converted = isConverted(item),
                     added = isAdded(item),
-                    sharedState = sharedState,
-                    sharedVisible = previewKey != item.key,
                     onToggle = { onToggle(item) },
                     onPreview = { onPreview(item) }
                 )
@@ -1042,38 +979,15 @@ private fun SharedTransitionScope.AlbumGridPage(
 /** 选择器小 chip：范围/日期筛选（选中态用主题色浅底） */
 @Composable
 private fun PickerChip(text: String, active: Boolean, onClick: () -> Unit) {
-    val reduceMotion = LocalReduceMotion.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressScale by rememberPressScale(interaction, pressedScale = 0.96f)
-    val selectedScale by animateFloatAsState(
-        targetValue = if (active) 0.98f else 1f,
-        animationSpec = if (reduceMotion) snap() else MotionTokens.Snappy,
-        label = "chipSelectedScale"
-    )
-    val background by animateColorAsState(
-        targetValue = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-        else Color.Transparent,
-        animationSpec = if (reduceMotion) snap() else tween(MotionTokens.FastMs),
-        label = "chipBackground"
-    )
     Box(
         Modifier
-            .graphicsLayer {
-                scaleX = selectedScale * pressScale
-                scaleY = selectedScale * pressScale
-            }
-            .heightIn(min = 48.dp)
             .clip(continuousShape(8.dp))
-            .background(background)
-            .selectable(
-                selected = active,
-                role = Role.Tab,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
+            .background(
+                if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                else Color.Transparent
             )
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        contentAlignment = Alignment.Center
+            .clickableNoRipple(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Text(
             text,
@@ -1176,16 +1090,13 @@ private fun AlbumChip(
 /**
  * 网格单元：勾选徽章在右上角；选中以几何中心缩放 + 圆角增大过渡。
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun SharedTransitionScope.GridCell(
+private fun GridCell(
     item: MediaItem,
     selected: Boolean,
     selectionIndex: Int,
     converted: Boolean = false,
     added: Boolean = false,
-    sharedState: SharedTransitionScope.SharedContentState?,
-    sharedVisible: Boolean,
     onToggle: () -> Unit,
     onPreview: () -> Unit,
     modifier: Modifier = Modifier
@@ -1251,21 +1162,7 @@ private fun SharedTransitionScope.GridCell(
                     shape = continuousShape(cornerRadius)
                 )
         ) {
-            val imageModifier = if (sharedState != null) {
-                Modifier
-                    .fillMaxSize()
-                    .sharedElementWithCallerManagedVisibility(
-                        sharedContentState = sharedState,
-                        visible = sharedVisible,
-                        boundsTransform = { _, _ ->
-                            if (reduceMotion) snap()
-                            else spring(dampingRatio = 0.82f, stiffness = 420f)
-                        }
-                    )
-            } else {
-                Modifier.fillMaxSize()
-            }
-            MediaThumbnail(item.uri, resolver, imageModifier)
+            MediaThumbnail(item.uri, resolver, Modifier.fillMaxSize())
         }
 
         // 实况标记（左下角小圆点），提示这是动态照片

@@ -5,10 +5,8 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.util.LruCache
 import android.util.Size
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -17,7 +15,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import com.vliveconvert.app.ui.motion.MotionTokens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -92,11 +89,11 @@ internal fun rememberPressScale(
     pressedScale: Float = 0.97f
 ): androidx.compose.runtime.State<Float> {
     val pressed by interactionSource.collectIsPressedAsState()
-    val reduceMotion = LocalReduceMotion.current
     return androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap()
-        else MotionTokens.Snappy,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessHigh),
         label = "pressScale"
     )
 }
@@ -143,9 +140,6 @@ object ThumbConcurrency {
     val current: CoroutineDispatcher get() = dispatcher
 }
 
-internal fun shouldAnimateThumbnailPulse(reduceMotion: Boolean, scrollPaused: Boolean): Boolean =
-    !reduceMotion && !scrollPaused
-
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 val thumbDispatcher: CoroutineDispatcher get() = ThumbConcurrency.current
 
@@ -156,8 +150,6 @@ val thumbDispatcher: CoroutineDispatcher get() = ThumbConcurrency.current
  */
 @Composable
 fun MediaThumbnail(uri: Uri, resolver: ContentResolver, modifier: Modifier) {
-    val reduceMotion = LocalReduceMotion.current
-    val scrollPaused = LocalGlassScrollPaused.current
     var failed by remember(uri) { mutableStateOf(false) }
     val bitmap by produceState<Bitmap?>(null, uri) {
         val key = uri.toString()
@@ -187,10 +179,9 @@ fun MediaThumbnail(uri: Uri, resolver: ContentResolver, modifier: Modifier) {
     Box(modifier, contentAlignment = Alignment.Center) {
         AnimatedVisibility(
             visible = bitmap != null,
-            enter = if (reduceMotion) fadeIn(snap())
-            else fadeIn(tween(200, easing = EaseOutStrong)) +
+            enter = fadeIn(tween(200, easing = EaseOutStrong)) +
                 scaleIn(tween(240, easing = EaseOutStrong), initialScale = 0.92f),
-            exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(140))
+            exit = fadeOut(tween(140))
         ) {
             if (bitmap != null) {
                 Image(
@@ -216,7 +207,7 @@ fun MediaThumbnail(uri: Uri, resolver: ContentResolver, modifier: Modifier) {
         // 加载占位：呼吸底色 + 淡淡的「照片」字形。
         // 只给一块灰板会让人以为「这里本来就空」，画上轮廓才读得出是在等缩略图
         if (bitmap == null && !failed) {
-            val pulse = if (!shouldAnimateThumbnailPulse(reduceMotion, scrollPaused)) 0.65f
+            val pulse = if (LocalReduceMotion.current) 0.65f
             else rememberInfiniteTransition(label = "thumbPulse").animateFloat(
                 initialValue = 0.45f,
                 targetValue = 0.9f,
@@ -347,25 +338,18 @@ fun CircleTriCheckbox(
     }
 }
 
-@Composable
-internal fun RepairBackHandler(busy: Boolean, onBack: () -> Unit) {
-    BackHandler { if (!busy) onBack() }
-}
-
 /**
  * 无涟漪点击（文本按钮用）。
  * 全应用唯一实现：此前 MainScreen 与 SettingsScreen 各有一份完全相同的私有副本。
  */
 internal fun Modifier.clickableNoRipple(
     onClick: () -> Unit,
-    interactionSource: MutableInteractionSource? = null,
-    enabled: Boolean = true
+    interactionSource: MutableInteractionSource? = null
 ): Modifier = composed {
     val source = interactionSource ?: remember { MutableInteractionSource() }
     clickable(
         interactionSource = source,
         indication = null,
-        enabled = enabled,
         onClick = onClick
     )
 }

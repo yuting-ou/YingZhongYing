@@ -8,17 +8,11 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.LruCache
-import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,7 +54,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,9 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -88,10 +79,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.vliveconvert.app.ui.GlassIconButton
-import com.vliveconvert.app.ui.GlassLevel
 import com.vliveconvert.app.ui.GlossyButton
 import com.vliveconvert.app.ui.HazeGlassCard
-import com.vliveconvert.app.ui.LocalReduceMotion
 import com.vliveconvert.app.ui.MediaThumbnail
 import com.vliveconvert.app.ui.theme.DesignTokens
 import com.vliveconvert.app.ui.glassBackdropSource
@@ -107,24 +96,17 @@ import kotlin.math.roundToInt
  * 全屏原图查看：点网格左上角放大镜进入。
  * 原图与网格缩略图分开加载（这里才解码 JPG 本身），左右翻当前可见列表。
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-internal fun SharedTransitionScope.OriginalViewer(
+internal fun OriginalViewer(
     items: List<MediaItem>,
     initialIndex: Int,
-    sharedState: SharedTransitionScope.SharedContentState,
-    animatedVisibilityScope: AnimatedVisibilityScope,
     selectedIds: Set<Long>,
     onToggleSelected: (MediaItem) -> Unit,
-    onBackActionChanged: (backAction: (() -> Unit)?) -> Unit,
     onClose: () -> Unit
 ) {
     if (items.isEmpty()) return
 
     val context = LocalContext.current
-    val reduceMotion = LocalReduceMotion.current
-    val zoomScaleSpec: FiniteAnimationSpec<Float> = if (reduceMotion) snap() else tween(ZOOM_MS)
-    val zoomOffsetSpec: FiniteAnimationSpec<Offset> = if (reduceMotion) snap() else tween(ZOOM_MS)
     val pager = rememberPagerState(
         initialPage = initialIndex.coerceIn(0, items.lastIndex),
         pageCount = { items.size }
@@ -146,19 +128,14 @@ internal fun SharedTransitionScope.OriginalViewer(
         zoomed = false
         scope.launch {
             coroutineScope {
-                launch { scale.animateTo(1f, zoomScaleSpec) }
-                launch { offset.animateTo(Offset.Zero, zoomOffsetSpec) }
+                launch { scale.animateTo(1f, tween(ZOOM_MS)) }
+                launch { offset.animateTo(Offset.Zero, tween(ZOOM_MS)) }
             }
         }
     }
 
-    val latestResetZoom = rememberUpdatedState(resetZoom)
-    val latestOnClose = rememberUpdatedState(onClose)
-    DisposableEffect(onBackActionChanged) {
-        onBackActionChanged {
-            if (scale.value > 1.01f) latestResetZoom.value() else latestOnClose.value()
-        }
-        onDispose { onBackActionChanged(null) }
+    BackHandler {
+        if (scale.value > 1.01f) resetZoom() else onClose()
     }
     LaunchedEffect(page) {
         scale.snapTo(1f)
@@ -246,9 +223,9 @@ internal fun SharedTransitionScope.OriginalViewer(
                                         if (liveScale > 1.01f) {
                                             zoomed = false
                                             coroutineScope {
-                                                launch { scale.animateTo(1f, zoomScaleSpec) }
+                                                launch { scale.animateTo(1f, tween(ZOOM_MS)) }
                                                 launch {
-                                                    offset.animateTo(Offset.Zero, zoomOffsetSpec)
+                                                    offset.animateTo(Offset.Zero, tween(ZOOM_MS))
                                                 }
                                             }
                                         } else {
@@ -260,9 +237,9 @@ internal fun SharedTransitionScope.OriginalViewer(
                                             // 先放大再平移会把锚点甩出手指，看起来就是「缩放时图片跑偏」
                                             coroutineScope {
                                                 launch {
-                                                    scale.animateTo(DOUBLE_TAP_SCALE, zoomScaleSpec)
+                                                    scale.animateTo(DOUBLE_TAP_SCALE, tween(ZOOM_MS))
                                                 }
-                                                launch { offset.animateTo(target, zoomOffsetSpec) }
+                                                launch { offset.animateTo(target, tween(ZOOM_MS)) }
                                             }
                                         }
                                     }
@@ -287,22 +264,9 @@ internal fun SharedTransitionScope.OriginalViewer(
                     userScrollEnabled = !zoomed,
                     key = { items[it].id }
                 ) { index ->
-                    val sharedModifier = if (index == initialIndex) {
-                        Modifier.sharedElement(
-                            sharedContentState = sharedState,
-                            animatedVisibilityScope = animatedVisibilityScope,
-                            boundsTransform = { _, _ ->
-                                if (reduceMotion) snap()
-                                else spring(dampingRatio = 0.82f, stiffness = 420f)
-                            }
-                        )
-                    } else {
-                        Modifier
-                    }
                     OriginalPage(
                         item = items[index],
                         modifier = Modifier.fillMaxSize(),
-                        sharedModifier = sharedModifier,
                         onImageSize = { size ->
                             if (pager.currentPage == index) imageSize = size
                         }
@@ -331,8 +295,7 @@ internal fun SharedTransitionScope.OriginalViewer(
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             radius = 28.dp,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            level = GlassLevel.Regular
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 GlassIconButton(
@@ -379,8 +342,7 @@ internal fun SharedTransitionScope.OriginalViewer(
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             radius = 28.dp,
-            contentPadding = PaddingValues(DesignTokens.DockPadding),
-            level = GlassLevel.Thick
+            contentPadding = PaddingValues(DesignTokens.DockPadding)
         ) {
             Column {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -410,11 +372,9 @@ internal fun SharedTransitionScope.OriginalViewer(
 private fun OriginalPage(
     item: MediaItem,
     modifier: Modifier = Modifier,
-    sharedModifier: Modifier = Modifier,
     onImageSize: (IntSize) -> Unit
 ) {
     val context = LocalContext.current
-    val reduceMotion = LocalReduceMotion.current
     var attempt by remember(item.uri) { mutableIntStateOf(0) }
     val state by produceState<OriginalLoadState>(OriginalLoadState.Loading, item.uri, attempt) {
         value = OriginalLoadState.Loading
@@ -429,46 +389,22 @@ private fun OriginalPage(
         }
     }
 
-    Crossfade(
-        targetState = state,
-        modifier = modifier.then(sharedModifier),
-        animationSpec = if (reduceMotion) snap() else tween(220),
-        label = "originalImage"
-    ) { s ->
+    Crossfade(targetState = state, animationSpec = tween(220), label = "originalImage") { s ->
         when (s) {
-            OriginalLoadState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            OriginalLoadState.Loading -> Box(modifier, contentAlignment = Alignment.Center) {
                 MediaThumbnail(item.uri, context.contentResolver, Modifier.fillMaxSize().alpha(0.32f))
-                if (reduceMotion) {
-                    Canvas(Modifier.size(32.dp)) {
-                        val stroke = 3.dp.toPx()
-                        val inset = stroke / 2f
-                        drawArc(
-                            color = Color.White,
-                            startAngle = -90f,
-                            sweepAngle = 110f,
-                            useCenter = false,
-                            topLeft = Offset(inset, inset),
-                            size = androidx.compose.ui.geometry.Size(
-                                size.width - inset * 2f,
-                                size.height - inset * 2f
-                            ),
-                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                        )
-                    }
-                } else {
-                    CircularProgressIndicator(
-                        color = Color.White,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
+                CircularProgressIndicator(
+                    color = Color.White,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(32.dp)
+                )
             }
             is OriginalLoadState.Ready -> {
                 val bitmap = s.bitmap
                 LaunchedEffect(bitmap) {
                     onImageSize(IntSize(bitmap.width, bitmap.height))
                 }
-                Box(Modifier.fillMaxSize()) {
+                Box(modifier) {
                     // 同图虚化铺满黑边，让玻璃顶/底栏始终有背景可折射
                     androidx.compose.foundation.Image(
                         bitmap = bitmap.asImageBitmap(),
@@ -486,7 +422,7 @@ private fun OriginalPage(
                 }
             }
             is OriginalLoadState.Failed -> Column(
-                Modifier.fillMaxSize(),
+                modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {

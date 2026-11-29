@@ -38,10 +38,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -49,6 +52,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,9 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import com.vliveconvert.app.service.applyPreset
-import com.vliveconvert.app.service.matchingPreset
 import com.vliveconvert.app.ui.theme.DesignTokens
-import com.vliveconvert.app.ui.motion.MotionTokens
 
 @Composable
 internal fun SettingsScreen(
@@ -219,7 +221,7 @@ internal fun SettingsScreen(
                                 (fadeIn(tween(220, easing = EaseOutStrong)) +
                                     slideInVertically(tween(220, easing = EaseOutStrong)) { it / 6 }
                                 ) togetherWith
-                                    (fadeOut(tween(140))) using MotionTokens.stateSizeTransform(reduceMotion)
+                                    (fadeOut(tween(140))) using SizeTransform(clip = false)
                             }
                         },
                         label = "perfModeSwitch"
@@ -240,17 +242,33 @@ internal fun SettingsScreen(
                                 Spacer(Modifier.height(12.dp))
                                 GlassDivider()
                                 Spacer(Modifier.height(12.dp))
-                                Text("一键预设", style = settingsDescriptionStyle(),
+                                Text("一键预设（填充下面四个旋钮）", style = settingsDescriptionStyle(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(Modifier.height(2.dp))
-                                val view = LocalView.current
-                                GlassPresetSelector(
-                                    selected = perf.matchingPreset(),
-                                    onSelect = { preset ->
-                                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                                        onPerfChange(perf.applyPreset(preset))
+                                // 量墨迹：InlineTextButton 文字内边距 10dp，行整体左移 10dp
+                                // 让「省电/均衡/性能」的字左缘与下方旋钮标题左缘对齐
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    modifier = Modifier.offset(x = (-10).dp)
+                                ) {
+                                    val view = LocalView.current
+                                    com.vliveconvert.app.service.PerfPreset.entries.forEach { p ->
+                                        InlineTextButton(
+                                            text = p.label,
+                                            contentColor = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.semantics {
+                                                contentDescription = "转换预设${p.label}"
+                                            },
+                                            onClick = {
+                                                // 预设是「一键落定」：CONFIRM 触觉 + 旋钮弹簧滑移到新值
+                                                view.performHapticFeedback(
+                                                    HapticFeedbackConstants.CONFIRM)
+                                                onPerfChange(perf.applyPreset(p))
+                                            },
+                                            style = TextStyle(fontSize = 14.sp)
+                                        )
                                     }
-                                )
+                                }
                                 Spacer(Modifier.height(8.dp))
                                 PerfSlider("转换并发", "并发 ${perf.concurrency} 张",
                                     perf.concurrency.toFloat(), 1f..8f, steps = 6, hapticStep = true
@@ -319,24 +337,6 @@ internal fun SettingsScreen(
                         style = settingsDescriptionStyle(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(12.dp))
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .toggleable(
-                                value = perf.glassCompatibility,
-                                role = Role.Switch,
-                                onValueChange = { onPerfChange(perf.copy(glassCompatibility = it)) }),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("玻璃兼容模式", style = settingsCardTitleStyle(),
-                                color = MaterialTheme.colorScheme.onSurface)
-                            Text("关闭实时折射，避免部分 GPU/驱动闪退", style = settingsDescriptionStyle(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = perf.glassCompatibility, onCheckedChange = null)
-                    }
-                    Spacer(Modifier.height(12.dp))
                     // 与本页其它开关同一约定：点标签整行即切换（toggleable 挂 Row，
                     // Switch 只作显示，避免双触发）
                     Row(
@@ -376,23 +376,6 @@ internal fun SettingsScreen(
                         )
                     }
                 )
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .toggleable(
-                            value = perf.photoAmbient,
-                            role = Role.Switch,
-                            onValueChange = { onPerfChange(perf.copy(photoAmbient = it)) }),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("照片氛围背景", style = settingsCardTitleStyle(),
-                            color = MaterialTheme.colorScheme.onSurface)
-                        Text("玻璃透出当前首选照片；无照片时回退壁纸", style = settingsDescriptionStyle(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = perf.photoAmbient, onCheckedChange = null)
-                }
                 SettingsSection("工具")
                 SettingsPair(singleColumn,
                     first = { modifier ->
@@ -647,6 +630,15 @@ private fun PerfSlider(
 ) {
     val view = LocalView.current
     val reduceMotion = LocalReduceMotion.current
+    val interaction = remember { MutableInteractionSource() }
+    val dragged by interaction.collectIsDraggedAsState()
+    // 预设应用时旋钮滑移（拖动中用原始值，动画不能和手指打架）
+    val animated = animateFloatAsState(
+        targetValue = value.coerceIn(range.start, range.endInclusive),
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 420f),
+        label = "perfKnob_$title"
+    )
+    val shown = if (dragged || reduceMotion) value else animated.value
     var lastStep by remember(title) { mutableIntStateOf(value.roundToInt()) }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -667,8 +659,8 @@ private fun PerfSlider(
                     color = MaterialTheme.colorScheme.primary)
             }
         }
-        GlassSlider(
-            value = value,
+        Slider(
+            value = shown.coerceIn(range.start, range.endInclusive),
             onValueChange = { raw ->
                 if (hapticStep) {
                     val step = raw.roundToInt()
@@ -681,9 +673,9 @@ private fun PerfSlider(
             },
             valueRange = range,
             steps = steps,
-            contentDescription = "$title，$valueLabel",
-            valueLabel = valueLabel,
+            interactionSource = interaction,
             modifier = Modifier.fillMaxWidth()
+                .semantics { contentDescription = "$title，$valueLabel" }
         )
     }
 }

@@ -175,8 +175,8 @@ fun AboutScreen(
                     style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface))
                 Spacer(Modifier.height(4.dp))
-                LicenseLink("https://github.com/yuting-ou/YingZhongYing") {
-                    openUrl("https://github.com/yuting-ou/YingZhongYing")
+                LicenseLink("https://github.com/yuting-ou/VivoLivePhoto") {
+                    openUrl("https://github.com/yuting-ou/VivoLivePhoto")
                 }
                 Spacer(Modifier.height(10.dp))
                 GlassDivider()
@@ -225,23 +225,12 @@ fun AboutScreen(
                 radius = 24.dp,
                 contentPadding = PaddingValues(16.dp)
             ) {
-                StateCrossfade(
-                    targetState = licenseText != null,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "gplLicense",
-                    animateSize = false
-                ) { loaded ->
-                    if (loaded) {
-                        Text(
-                            licenseText.orEmpty(),
-                            style = TextStyle(fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace, lineHeight = 17.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        GlassLoadingSkeleton(Modifier.fillMaxWidth())
-                    }
-                }
+                Text(
+                    licenseText ?: "正在读取许可证文本…",
+                    style = TextStyle(fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace, lineHeight = 17.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             Spacer(Modifier.height(24.dp))
             Text(
@@ -255,23 +244,12 @@ fun AboutScreen(
                 radius = 24.dp,
                 contentPadding = PaddingValues(16.dp)
             ) {
-                StateCrossfade(
-                    targetState = apacheText != null,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "apacheLicense",
-                    animateSize = false
-                ) { loaded ->
-                    if (loaded) {
-                        Text(
-                            apacheText.orEmpty(),
-                            style = TextStyle(fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace, lineHeight = 17.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        GlassLoadingSkeleton(Modifier.fillMaxWidth())
-                    }
-                }
+                Text(
+                    apacheText ?: "正在读取许可证文本…",
+                    style = TextStyle(fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace, lineHeight = 17.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             Spacer(Modifier.height(24.dp))
         }
