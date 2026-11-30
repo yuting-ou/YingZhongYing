@@ -1,8 +1,11 @@
 package com.vliveconvert.app.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -22,6 +26,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -34,15 +40,16 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -65,13 +72,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -248,28 +259,19 @@ internal fun SettingsScreen(
                                 Spacer(Modifier.height(2.dp))
                                 // 量墨迹：InlineTextButton 文字内边距 10dp，行整体左移 10dp
                                 // 让「省电/均衡/性能」的字左缘与下方旋钮标题左缘对齐
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                    modifier = Modifier.offset(x = (-10).dp)
-                                ) {
-                                    val view = LocalView.current
-                                    com.vliveconvert.app.service.PerfPreset.entries.forEach { p ->
-                                        InlineTextButton(
-                                            text = p.label,
-                                            contentColor = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.semantics {
-                                                contentDescription = "转换预设${p.label}"
-                                            },
-                                            onClick = {
-                                                // 预设是「一键落定」：CONFIRM 触觉 + 旋钮弹簧滑移到新值
-                                                view.performHapticFeedback(
-                                                    HapticFeedbackConstants.CONFIRM)
-                                                onPerfChange(perf.applyPreset(p))
-                                            },
-                                            style = TextStyle(fontSize = 14.sp)
-                                        )
+                                val view = LocalView.current
+                                GlassChipRow(
+                                    labels = com.vliveconvert.app.service.PerfPreset.entries.map { it.label },
+                                    descriptions = com.vliveconvert.app.service.PerfPreset.entries.map {
+                                        "转换预设${it.label}"
+                                    },
+                                    onSelect = { index ->
+                                        val p = com.vliveconvert.app.service.PerfPreset.entries[index]
+                                        // 预设是「一键落定」：CONFIRM 触觉 + 旋钮弹簧滑移到新值
+                                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                        onPerfChange(perf.applyPreset(p))
                                     }
-                                }
+                                )
                                 Spacer(Modifier.height(8.dp))
                                 PerfSlider("转换并发", "并发 ${perf.concurrency} 张",
                                     perf.concurrency.toFloat(), 1f..8f, steps = 6, hapticStep = true
@@ -309,30 +311,18 @@ internal fun SettingsScreen(
                     Text("玻璃画质", style = settingsCardTitleStyle(),
                         color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.height(2.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.offset(x = (-10).dp)
-                    ) {
-                        val view = LocalView.current
-                        com.vliveconvert.app.service.GlassQuality.entries.forEach { q ->
-                            InlineTextButton(
-                                text = q.label,
-                                contentColor = if (perf.glassQuality == q)
-                                    MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.semantics {
-                                    contentDescription = "玻璃画质${q.label}"
-                                },
-                                onClick = {
-                                    // 与转换预设同一套「一键落定」反馈
-                                    view.performHapticFeedback(
-                                        HapticFeedbackConstants.CONFIRM)
-                                    onPerfChange(perf.copy(glassQuality = q))
-                                },
-                                style = TextStyle(fontSize = 14.sp)
-                            )
+                    val qualityView = LocalView.current
+                    GlassSegmented(
+                        options = com.vliveconvert.app.service.GlassQuality.entries,
+                        selected = perf.glassQuality,
+                        label = { it.label },
+                        description = { "玻璃画质${it.label}" },
+                        onSelect = { q ->
+                            // 与转换预设同一套「一键落定」反馈
+                            qualityView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            onPerfChange(perf.copy(glassQuality = q))
                         }
-                    }
+                    )
                     Spacer(Modifier.height(4.dp))
                     Text("只降光学成本，不改变「是玻璃」；标准=当前观感。",
                         style = settingsDescriptionStyle(),
@@ -355,9 +345,9 @@ internal fun SettingsScreen(
                             Text("滚动/惯性期间临时降采样，停手即恢复", style = settingsDescriptionStyle(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(
+                        GlassSwitch(
                             checked = perf.pauseGlassOnScroll,
-                            onCheckedChange = null
+                            enabled = true
                         )
                     }
                 }
@@ -450,16 +440,82 @@ internal fun SettingsScreen(
 @Composable
 private fun SettingsSection(title: String) {
     Spacer(Modifier.height(24.dp))
-    Text(title, style = glassSectionLabelStyle(),
-        modifier = Modifier
-            .semantics { heading() }
-            .padding(start = 12.dp, bottom = 8.dp))
+    Row(
+        Modifier.padding(start = 12.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .width(16.dp)
+                .height(3.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary.copy(alpha = 0f))
+                    )
+                )
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(title, style = glassSectionLabelStyle(),
+            modifier = Modifier.semantics { heading() })
+    }
 }
 
 @Composable
 private fun SettingsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    GlassCard(modifier.fillMaxWidth(), radius = 24.dp,
-        contentPadding = PaddingValues(12.dp), content = content)
+    // 设置页统一材质：比旧 GlassCard 更厚的白膜 + 连续曲率 + 双层高光/底影，
+    // 与主界面液态 Dock 同一套「湿润玻璃」语言（静态版，避免一页挂太多折射层）。
+    val dark = isDarkGlass()
+    val radius = 28.dp
+    val shape = continuousShape(radius)
+    val shadowShape = RoundedCornerShape(radius)
+    val base = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
+    Box(
+        modifier
+            .fillMaxWidth()
+            .shadow(
+                20.dp, shadowShape, clip = false,
+                ambientColor = Color.Black.copy(alpha = if (dark) 0.42f else 0.16f),
+                spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.10f)
+            )
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        base.copy(alpha = if (dark) 0.72f else 0.68f),
+                        base.copy(alpha = if (dark) 0.44f else 0.34f)
+                    )
+                )
+            )
+            .border(
+                1.dp,
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (dark) 0.26f else 0.96f),
+                        Color.White.copy(alpha = if (dark) 0.06f else 0.28f)
+                    )
+                ),
+                shadowShape
+            )
+    ) {
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = if (dark) 0.07f else 0.30f), Color.Transparent),
+                    startY = 0f,
+                    endY = 240f
+                )
+            )
+        )
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, Color.Black.copy(alpha = if (dark) 0.12f else 0.05f))
+                )
+            )
+        )
+        Column(Modifier.padding(14.dp), content = content)
+    }
 }
 
 @Composable
@@ -538,8 +594,6 @@ private fun SettingsToggleCard(
     modifier: Modifier
 ) {
     val primary = MaterialTheme.colorScheme.primary
-    val track = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
-        MaterialTheme.colorScheme.primaryContainer else primary
     val interaction = remember { MutableInteractionSource() }
     val pressScale by rememberPressScale(interaction)
     SettingsCard(modifier
@@ -551,19 +605,7 @@ private fun SettingsToggleCard(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             SettingsGlyph(icon, if (enabled) primary else MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.weight(1f))
-            Switch(
-                checked = checked, onCheckedChange = null, enabled = enabled,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White, checkedTrackColor = track,
-                    checkedBorderColor = Color.Transparent, uncheckedThumbColor = Color.White,
-                    uncheckedTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                    uncheckedBorderColor = Color.Transparent,
-                    disabledCheckedThumbColor = Color.White.copy(alpha = 0.7f),
-                    disabledCheckedTrackColor = track.copy(alpha = 0.5f),
-                    disabledUncheckedThumbColor = Color.White.copy(alpha = 0.7f),
-                    disabledUncheckedTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)
-                )
-            )
+            GlassSwitch(checked = checked, enabled = enabled)
         }
         Spacer(Modifier.height(12.dp))
         Text(title, style = settingsCardTitleStyle(),
@@ -619,6 +661,7 @@ private fun settingsDescriptionStyle() = TextStyle(fontSize = 12.sp, lineHeight 
 /** 性能旋钮行：标题 + 当前值 + 滑杆（读屏读「标题，当前值」）。
  *  动效：程序性变更（点预设/开关）时旋钮弹簧滑移到新值，拖动中直接跟手不打架；
  *  整数档滑杆跨档时 CLOCK_TICK 触觉（音量条同款）。减少动效时全部退化为直变。 */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PerfSlider(
     title: String,
@@ -675,8 +718,320 @@ private fun PerfSlider(
             valueRange = range,
             steps = steps,
             interactionSource = interaction,
+            thumb = { GlassSliderThumb(pressed = dragged) },
+            track = { state -> GlassSliderTrack(state) },
             modifier = Modifier.fillMaxWidth()
                 .semantics { contentDescription = "$title，$valueLabel" }
+        )
+    }
+}
+
+/** 一键预设：三枚等宽玻璃胶囊（动作，不表示选中态）。 */
+@Composable
+private fun GlassChipRow(
+    labels: List<String>,
+    descriptions: List<String>,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        labels.forEachIndexed { index, label ->
+            GlassChip(
+                label = label,
+                description = descriptions.getOrElse(index) { label },
+                onClick = { onSelect(index) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun GlassChip(
+    label: String,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val dark = isDarkGlass()
+    val primary = MaterialTheme.colorScheme.primary
+    val interaction = remember { MutableInteractionSource() }
+    val pressScale by rememberPressScale(interaction)
+    Box(
+        modifier
+            .height(36.dp)
+            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+            .shadow(
+                8.dp, CircleShape, clip = false,
+                ambientColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.10f),
+                spotColor = Color.Black.copy(alpha = if (dark) 0.22f else 0.06f)
+            )
+            .clip(CircleShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        primary.copy(alpha = if (dark) 0.26f else 0.16f),
+                        primary.copy(alpha = if (dark) 0.12f else 0.07f)
+                    )
+                )
+            )
+            .border(1.dp, primary.copy(alpha = if (dark) 0.30f else 0.22f), CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .semantics(mergeDescendants = true) { contentDescription = description },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+            color = primary
+        )
+    }
+}
+
+/** 二/三档玻璃分段：白色玻璃胶囊滑块 + 弹簧过渡。 */
+@Composable
+private fun <T> GlassSegmented(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    description: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val dark = isDarkGlass()
+    val reduceMotion = LocalReduceMotion.current
+    val primary = MaterialTheme.colorScheme.primary
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(CircleShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (dark) 0.12f else 0.55f),
+                        Color.White.copy(alpha = if (dark) 0.04f else 0.25f)
+                    )
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = if (dark) 0.16f else 0.80f), CircleShape)
+            .padding(4.dp)
+    ) {
+        val count = options.size.coerceAtLeast(1)
+        val segmentWidth = maxWidth / count
+        val index = options.indexOf(selected).coerceAtLeast(0)
+        val target = segmentWidth * index
+        val offset by animateDpAsState(
+            targetValue = target,
+            animationSpec = if (reduceMotion) snap()
+            else spring(dampingRatio = 0.72f, stiffness = 420f),
+            label = "glassSegment"
+        )
+        Box(
+            Modifier
+                .offset(x = offset)
+                .width(segmentWidth)
+                .fillMaxHeight()
+                .shadow(
+                    6.dp, CircleShape, clip = false,
+                    ambientColor = Color.Black.copy(alpha = if (dark) 0.34f else 0.10f),
+                    spotColor = Color.Black.copy(alpha = if (dark) 0.24f else 0.06f)
+                )
+                .clip(CircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (dark) 0.18f else 0.88f),
+                            Color.White.copy(alpha = if (dark) 0.08f else 0.58f)
+                        )
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = if (dark) 0.20f else 0.92f), CircleShape)
+        )
+        Row(Modifier.fillMaxSize()) {
+            options.forEach { option ->
+                val isSelected = option == selected
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button) { onSelect(option) }
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = description(option)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label(option),
+                        style = TextStyle(
+                            fontSize = 13.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                        ),
+                        color = if (isSelected) primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 玻璃开关：轨道/滑块都是玻璃材质；语义由外层 toggleable 行承担。 */
+@Composable
+private fun GlassSwitch(checked: Boolean, enabled: Boolean) {
+    val dark = isDarkGlass()
+    val reduceMotion = LocalReduceMotion.current
+    val primary = MaterialTheme.colorScheme.primary
+    val offset by animateDpAsState(
+        targetValue = if (checked) 20.dp else 0.dp,
+        animationSpec = if (reduceMotion) snap()
+        else spring(dampingRatio = 0.62f, stiffness = 520f),
+        label = "glassSwitch"
+    )
+    Box(
+        Modifier
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .size(50.dp, 30.dp)
+            .shadow(
+                6.dp, CircleShape, clip = false,
+                ambientColor = Color.Black.copy(alpha = if (dark) 0.34f else 0.12f),
+                spotColor = Color.Black.copy(alpha = if (dark) 0.24f else 0.08f)
+            )
+            .clip(CircleShape)
+            .background(
+                if (checked) {
+                    Brush.verticalGradient(listOf(lerp(primary, Color.White, 0.18f), primary))
+                } else {
+                    Brush.verticalGradient(
+                        listOf(
+                            if (dark) Color(0xFF3B3B44) else Color(0xFFD9D7E3),
+                            if (dark) Color(0xFF2C2C34) else Color(0xFFC9C7D4)
+                        )
+                    )
+                }
+            )
+            .border(1.dp, Color.White.copy(alpha = if (dark) 0.18f else 0.70f), CircleShape)
+            .clearAndSetSemantics {}
+    ) {
+        Box(
+            Modifier
+                .offset(x = 2.dp + offset)
+                .align(Alignment.CenterStart)
+                .size(26.dp)
+                .shadow(
+                    5.dp, CircleShape, clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.18f),
+                    spotColor = Color.Black.copy(alpha = 0.12f)
+                )
+                .clip(CircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White,
+                            if (dark) Color(0xFFD9DBE4) else Color(0xFFF3F2F8)
+                        )
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.90f), CircleShape)
+        ) {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 4.dp)
+                    .width(14.dp)
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.90f), Color.White.copy(alpha = 0.20f))
+                        )
+                    )
+            )
+        }
+    }
+}
+
+@Composable
+private fun GlassSliderThumb(pressed: Boolean) {
+    val dark = isDarkGlass()
+    val reduceMotion = LocalReduceMotion.current
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !reduceMotion) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 520f),
+        label = "glassSliderThumb"
+    )
+    Box(
+        Modifier
+            .size(24.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .shadow(
+                6.dp, CircleShape, clip = false,
+                ambientColor = Color.Black.copy(alpha = if (dark) 0.38f else 0.16f),
+                spotColor = Color.Black.copy(alpha = if (dark) 0.28f else 0.10f)
+            )
+            .clip(CircleShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.White, if (dark) Color(0xFFD9DBE4) else Color(0xFFF3F2F8))
+                )
+            )
+            .border(1.2.dp, Color.White.copy(alpha = if (dark) 0.28f else 0.95f), CircleShape)
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 3.dp)
+                .width(12.dp)
+                .height(5.dp)
+                .clip(CircleShape)
+                .background(Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.15f))
+                ))
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GlassSliderTrack(state: SliderState) {
+    val dark = isDarkGlass()
+    val primary = MaterialTheme.colorScheme.primary
+    val span = (state.valueRange.endInclusive - state.valueRange.start).coerceAtLeast(0.0001f)
+    val fraction = ((state.value - state.valueRange.start) / span).coerceIn(0f, 1f)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(10.dp)
+            .clip(CircleShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        if (dark) Color(0xFF2A2A31) else Color(0xFFD3D1DE),
+                        if (dark) Color(0xFF35353E) else Color(0xFFE2E0EA)
+                    )
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = if (dark) 0.12f else 0.55f), CircleShape)
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth(fraction)
+                .fillMaxHeight()
+                .clip(CircleShape)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(primary.copy(alpha = if (dark) 0.78f else 0.66f), primary)
+                    )
+                )
         )
     }
 }
