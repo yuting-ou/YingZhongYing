@@ -5,8 +5,10 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.util.LruCache
 import android.util.Size
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -21,6 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.vliveconvert.app.ui.motion.MotionTokens
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -91,9 +94,7 @@ internal fun rememberPressScale(
     val pressed by interactionSource.collectIsPressedAsState()
     return androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = androidx.compose.animation.core.spring(
-            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-            stiffness = androidx.compose.animation.core.Spring.StiffnessHigh),
+        animationSpec = if (LocalReduceMotion.current) snap() else MotionTokens.Snappy,
         label = "pressScale"
     )
 }
@@ -150,6 +151,7 @@ val thumbDispatcher: CoroutineDispatcher get() = ThumbConcurrency.current
  */
 @Composable
 fun MediaThumbnail(uri: Uri, resolver: ContentResolver, modifier: Modifier) {
+    val reduceMotion = LocalReduceMotion.current
     var failed by remember(uri) { mutableStateOf(false) }
     val bitmap by produceState<Bitmap?>(null, uri) {
         val key = uri.toString()
@@ -179,9 +181,10 @@ fun MediaThumbnail(uri: Uri, resolver: ContentResolver, modifier: Modifier) {
     Box(modifier, contentAlignment = Alignment.Center) {
         AnimatedVisibility(
             visible = bitmap != null,
-            enter = fadeIn(tween(200, easing = EaseOutStrong)) +
+            enter = if (reduceMotion) fadeIn(snap())
+            else fadeIn(tween(200, easing = EaseOutStrong)) +
                 scaleIn(tween(240, easing = EaseOutStrong), initialScale = 0.92f),
-            exit = fadeOut(tween(140))
+            exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(140))
         ) {
             if (bitmap != null) {
                 Image(
@@ -207,7 +210,7 @@ fun MediaThumbnail(uri: Uri, resolver: ContentResolver, modifier: Modifier) {
         // 加载占位：呼吸底色 + 淡淡的「照片」字形。
         // 只给一块灰板会让人以为「这里本来就空」，画上轮廓才读得出是在等缩略图
         if (bitmap == null && !failed) {
-            val pulse = if (LocalReduceMotion.current) 0.65f
+            val pulse = if (reduceMotion) 0.65f
             else rememberInfiniteTransition(label = "thumbPulse").animateFloat(
                 initialValue = 0.45f,
                 targetValue = 0.9f,
@@ -338,18 +341,25 @@ fun CircleTriCheckbox(
     }
 }
 
+@Composable
+internal fun RepairBackHandler(busy: Boolean, onBack: () -> Unit) {
+    BackHandler { if (!busy) onBack() }
+}
+
 /**
  * 无涟漪点击（文本按钮用）。
  * 全应用唯一实现：此前 MainScreen 与 SettingsScreen 各有一份完全相同的私有副本。
  */
 internal fun Modifier.clickableNoRipple(
     onClick: () -> Unit,
-    interactionSource: MutableInteractionSource? = null
+    interactionSource: MutableInteractionSource? = null,
+    enabled: Boolean = true
 ): Modifier = composed {
     val source = interactionSource ?: remember { MutableInteractionSource() }
     clickable(
         interactionSource = source,
         indication = null,
+        enabled = enabled,
         onClick = onClick
     )
 }

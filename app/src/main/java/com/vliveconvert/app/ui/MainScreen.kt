@@ -102,6 +102,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
@@ -113,8 +114,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vliveconvert.app.R
 import com.vliveconvert.app.ui.theme.statusColors
+import com.vliveconvert.app.ui.motion.MotionTokens
 import dev.chrisbanes.haze.HazeState
 import com.vliveconvert.app.ui.theme.DesignTokens
+import com.vliveconvert.app.ui.dock.LiquidDock
+import com.vliveconvert.app.ui.dock.LiquidGlassBox
+import com.vliveconvert.app.ui.dock.LiquidGlassOptics
 
 /**
  * 主界面：待转换列表 + 开始转换。
@@ -166,7 +171,6 @@ fun MainScreen(
     val pendingCount = items.count { !it.done && !it.failed }
     // 列表滚动到 Dock 下方时，最后一行仍能滚出来；只有确实滚得动时才垫，
     // 否则 5 条照片也会在玻璃面板尾部拖出一截约 110dp 的空白
-    val dockInset = if (isConverting || finishedBeat) 176.dp else 132.dp
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     // 主队列浏览模式：列表（默认，状态详细）/ 网格（认照片）。偏好持久化，切换不丢队列状态。
@@ -204,20 +208,7 @@ fun MainScreen(
                 Spacer(Modifier.height(2.dp))
                 Text(stringResource(R.string.app_tagline), style = glassSubtitleStyle())
             }
-            // 列表非空且不在转换中时才有「再添加」；空状态由中央 CTA 承担
-            if (items.isNotEmpty() && !isConverting) {
-                GlassIconButton(
-                    icon = Icons.Filled.Add,
-                    contentDescription = "添加照片",
-                    onClick = onAddMore
-                )
-                Spacer(Modifier.width(10.dp))
-            }
-            GlassIconButton(
-                icon = Icons.Filled.Settings,
-                contentDescription = "设置",
-                onClick = onOpenSettings
-            )
+            // 顶栏不再放「+ / 设置」：选择与设置统一走底栏 Dock，避免两个入口
         }
 
         // ── 提示卡片：把多类提示收进同一张卡片，用分隔线分组 ──
@@ -451,7 +442,16 @@ fun MainScreen(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     gridItems(items, key = { it.item.key }) { ci ->
-                                        ConvertItemGridCard(ci = ci, onRemove = { onRemove(ci) })
+                                        ConvertItemGridCard(
+                                            modifier = Modifier.animateItem(
+                                                fadeInSpec = if (reduceMotion) null else tween(220),
+                                                placementSpec = if (reduceMotion) null else spring(
+                                                    dampingRatio = 0.9f, stiffness = 380f),
+                                                fadeOutSpec = if (reduceMotion) null else tween(180)
+                                            ),
+                                            ci = ci,
+                                            onRemove = { onRemove(ci) }
+                                        )
                                     }
                                 }
                             } else {
@@ -486,147 +486,122 @@ fun MainScreen(
         }
         // ↑ 采样源到此结束：Dock 不能包含在源里，否则玻璃会采到自己
 
-        // ── 底部悬浮玻璃 Dock：设置摘要 + 主路径按钮 ──
-        Box(
+        // ── 底部液态玻璃 Dock：选择 / 开始转换 / 设置 ──
+        // 折射由 LiquidDock 内的 AGSL 着色器完成；这里只负责摘要行与布局。
+        Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            // 主按钮的彩色辉光透出玻璃（iOS 26 浮动控件的「发光」感）
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .offset(y = 18.dp)
-                    .fillMaxWidth(0.8f)
-                    .height(90.dp)
-                    .background(Brush.radialGradient(
-                        listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
-                            Color.Transparent)))
-            )
-            HazeGlassCard(
-                hazeState = hazeState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onGloballyPositioned {
-                        dockTopPx = it.positionInRoot().y
-                    },
-                radius = 28.dp,
-                contentPadding = PaddingValues(DesignTokens.DockPadding),
-                liquid = true
+            LiquidGlassBox(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                radius = 13.dp,
+                optics = LiquidGlassOptics(strength = 20.dp, band = 18.dp, tint = 0.10f)
             ) {
-                // 三态：2 转换中 / 1 完成节拍 / 0 空闲；尺寸由 SizeTransform 平滑过渡
-                // 进度按张跳变：填色只做 160ms 追平，避免弹簧在快批次里落后两格；
-                // 百分比数字直接用真实 progress，别让读数跟着动画一起滞后
-                val shownProgress by animateFloatAsState(
-                    targetValue = progress,
-                    animationSpec = tween(160, easing = LinearOutSlowInEasing),
-                    label = "shownProgress"
+                DockSummary(
+                    isConverting = isConverting,
+                    finishedBeat = finishedBeat,
+                    progress = progress,
+                    progressDetail = progressDetail,
+                    pendingCount = pendingCount,
+                    moveToCamera = moveToCamera,
+                    outputRelPath = outputRelPath,
+                    deleteOriginal = deleteOriginal,
+                    onOpenSettings = onOpenSettings
                 )
-                val reduceMotion = LocalReduceMotion.current
-                AnimatedContent(
-                    targetState = if (isConverting) 2 else if (finishedBeat) 1 else 0,
-                    transitionSpec = {
-                        val crossfade = if (reduceMotion) {
-                            fadeIn(snap()) togetherWith fadeOut(snap())
-                        } else {
-                            fadeIn(tween(200, easing = EaseOutStrong)) togetherWith fadeOut(tween(150))
-                        }
-                        crossfade using SizeTransform(clip = false)
-                    },
-                    label = "bottomBar"
-                ) { barState ->
-                    if (barState >= 1) {
-                        Column {
-                            Row(
-                                Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    progressDetail,
-                                    style = glassRowSubStyle(),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (barState == 2) {
-                                    Text(
-                                        "${(progress * 100).toInt()}%",
-                                        style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                                            fontFeatureSettings = "tnum",
-                                            color = MaterialTheme.colorScheme.primary)
-                                    )
-                                } else {
-                                    // 完成节拍：对勾弹入，替代冷冰冰的「100%」
-                                    CompletionBadge()
-                                }
-                            }
-                            GlassProgressBar(
-                                progress = shownProgress,
-                                height = 5.dp,
-                                active = barState == 2,
-                                finished = barState == 1
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            if (barState == 2) {
-                                GlassOutlineButton("取消转换", onCancelConvert)
-                            } else {
-                                // 完成节拍：留一块与取消键等高的空位，免得 2→1 高度再跳
-                                Spacer(Modifier.fillMaxWidth().height(48.dp))
-                            }
-                        }
-                    } else {
-                        Column {
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(30.dp)
-                                    .clip(continuousShape(8.dp))
-                                    .minimumInteractiveComponentSize()
-                                    .clickableNoRipple(onOpenSettings),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "输出 ${if (moveToCamera) "DCIM/Camera" else outputRelPath}",
-                                    style = TextStyle(fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Box(
-                                    Modifier.size(5.dp).clip(CircleShape).background(
-                                        if (deleteOriginal) MaterialTheme.colorScheme.error
-                                        else statusColors.success)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    "删原图 ${if (deleteOriginal) "开" else "关"}",
-                                    style = TextStyle(fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant),
-                                    maxLines = 1
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    "设置 ›",
-                                    style = TextStyle(fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.primary)
-                                )
-                            }
-                            if (items.isNotEmpty()) {
-                                Spacer(Modifier.height(6.dp))
-                                GlossyButton(
-                                    text = if (pendingCount > 0) "开始转换（$pendingCount）"
-                                    else "开始转换",
-                                    onClick = onStartConvert
-                                )
-                            }
-                        }
-                    }
-                }
             }
+            Spacer(Modifier.height(2.dp))
+            LiquidDock(
+                pendingCount = pendingCount,
+                isConverting = isConverting,
+                finishedBeat = finishedBeat,
+                progress = progress,
+                onPick = onAddMore,
+                onStart = onStartConvert,
+                onCancel = onCancelConvert,
+                onSettings = onOpenSettings,
+                onDockTop = { dockTopPx = it }
+            )
         }
     }
+    }
+}
+
+@Composable
+private fun DockSummary(
+    isConverting: Boolean,
+    finishedBeat: Boolean,
+    progress: Float,
+    progressDetail: String,
+    pendingCount: Int,
+    moveToCamera: Boolean,
+    outputRelPath: String,
+    deleteOriginal: Boolean,
+    onOpenSettings: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 20.dp)
+            .clip(continuousShape(8.dp))
+            .clickableNoRipple(onOpenSettings)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (isConverting || finishedBeat) {
+            Text(
+                progressDetail.ifEmpty { if (finishedBeat) "转换完成" else "正在转换" },
+                style = TextStyle(fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "${(progress * 100).toInt()}%",
+                style = TextStyle(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                    color = MaterialTheme.colorScheme.primary
+                )
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "设置 ›",
+                style = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+            )
+        } else {
+            Text(
+                "输出 ${if (moveToCamera) "DCIM/Camera" else outputRelPath}",
+                style = TextStyle(fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(6.dp))
+            Box(
+                Modifier.size(5.dp).clip(CircleShape).background(
+                    if (deleteOriginal) MaterialTheme.colorScheme.error
+                    else statusColors.success)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                "删原图 ${if (deleteOriginal) "开" else "关"}",
+                style = TextStyle(fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant),
+                maxLines = 1
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "设置 ›",
+                style = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+            )
+        }
     }
 }
 
@@ -723,6 +698,152 @@ private fun EmptyState(onAdd: () -> Unit) {
     }
 }
 
+private data class ConvertBadge(
+    val glyph: String,
+    val background: Color,
+    val foreground: Color
+)
+
+@Composable
+private fun convertBadge(ci: ConvertItem): ConvertBadge? {
+    val status = statusColors
+    return when {
+        ci.failed -> ConvertBadge("!", MaterialTheme.colorScheme.error,
+            MaterialTheme.colorScheme.onError)
+        ci.done && ci.lostGps -> ConvertBadge("!", status.warning, status.onWarning)
+        ci.done -> ConvertBadge("✓", status.success, status.onSuccess)
+        else -> null
+    }
+}
+
+@Composable
+private fun ConvertStatusBadge(
+    badge: ConvertBadge?,
+    modifier: Modifier,
+    diameter: androidx.compose.ui.unit.Dp,
+    glyphSize: Int
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val scale by animateFloatAsState(
+        targetValue = if (badge == null) 0.4f else 1f,
+        animationSpec = if (reduceMotion) snap()
+        else spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "convertBadgeScale"
+    )
+    if (badge != null) {
+        GlassCircle(
+            size = diameter,
+            tint = badge.background,
+            modifier = modifier.graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+        ) {
+            Text(
+                badge.glyph,
+                style = TextStyle(
+                    fontSize = glyphSize.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = badge.foreground
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun BusyProgressArc(
+    modifier: Modifier,
+    color: Color,
+    diameter: androidx.compose.ui.unit.Dp = 54.dp,
+    strokeWidth: androidx.compose.ui.unit.Dp = 2.5.dp
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val angle = if (reduceMotion) 0f else {
+        val animated by rememberInfiniteTransition(label = "convertRing").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                tween(900, easing = LinearEasing)
+            ),
+            label = "convertRingAngle"
+        )
+        animated
+    }
+    Canvas(modifier.size(diameter)) {
+        val stroke = strokeWidth.toPx()
+        val inset = stroke / 2f
+        drawArc(
+            color = color,
+            startAngle = -90f + angle,
+            sweepAngle = 110f,
+            useCenter = false,
+            topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+            size = androidx.compose.ui.geometry.Size(
+                (size.width - inset * 2f).coerceAtLeast(0f),
+                (size.height - inset * 2f).coerceAtLeast(0f)
+            ),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+    }
+}
+
+@Composable
+private fun convertStatusColor(ci: ConvertItem): Color {
+    val target = when {
+        ci.failed -> MaterialTheme.colorScheme.error
+        ci.done && ci.lostGps -> MaterialTheme.colorScheme.tertiary
+        ci.done -> statusColors.success
+        isBusyStatus(ci.status) -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val reduceMotion = LocalReduceMotion.current
+    return animateColorAsState(
+        targetValue = target,
+        animationSpec = if (reduceMotion) snap() else tween(240),
+        label = "convertStatusColor"
+    ).value
+}
+
+@Composable
+private fun rememberFailureShake(key: Any, failed: Boolean): Float {
+    val hapticView = LocalView.current
+    val reduceMotion = LocalReduceMotion.current
+    var previous by remember(key) { mutableStateOf(failed) }
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(failed) {
+        if (failed && !previous) {
+            hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.REJECT)
+            if (!reduceMotion) {
+                for (distance in listOf(-10f, 10f, -7f, 7f, -3f, 0f)) {
+                    shake.snapTo(distance)
+                    delay(45)
+                }
+            }
+        }
+        previous = failed
+    }
+    return shake.value
+}
+
+@Composable
+private fun rememberCompletionFlash(key: Any, done: Boolean): Float {
+    val reduceMotion = LocalReduceMotion.current
+    var previous by remember(key) { mutableStateOf(done) }
+    val flash = remember { Animatable(0f) }
+    LaunchedEffect(done) {
+        if (done && !previous && !reduceMotion) {
+            flash.snapTo(1f)
+            flash.animateTo(0f, tween(340, easing = LinearOutSlowInEasing))
+        }
+        previous = done
+    }
+    return flash.value
+}
+
 /**
  * 列表项：缩略图右下角状态角标 + 状态文案前置图标 + 行底色。
  * 状态不再只靠文字颜色区分（图标/徽标/底色三重编码）。
@@ -739,6 +860,7 @@ private fun ConvertItemRow(
     val busy = isBusyStatus(ci.status)
     val lostGps = ci.done && ci.lostGps && !ci.failed
     val status = statusColors
+    val reduceMotion = LocalReduceMotion.current
     // 行底必须不透明（挡住左滑红底），但深色主题用纯 surface 会黑成一块板；
     // 换成低容器色，和玻璃面板的暗部接得上
     val rowBase = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
@@ -751,37 +873,17 @@ private fun ConvertItemRow(
         lostGps -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.10f)
         else -> Color.Transparent
     }
-    val bg by animateColorAsState(bgTarget, tween(300), label = "rowBg")
+    val bg by animateColorAsState(
+        bgTarget,
+        if (reduceMotion) snap() else tween(300),
+        label = "rowBg"
+    )
     val main = MaterialTheme.colorScheme.onSurface
     // 转换中跟随主题主色（莫奈取色）；固定蓝会在动态取色下与其他强调色脱节
     val busyColor = MaterialTheme.colorScheme.primary
-    val statusColorTarget = when {
-        ci.failed -> MaterialTheme.colorScheme.error
-        lostGps -> MaterialTheme.colorScheme.tertiary
-        ci.done -> status.success
-        busy -> busyColor
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    // 转换中 → 完成 / 失败的状态切换用颜色缓动，避免文字颜色硬跳
-    val statusColor by animateColorAsState(statusColorTarget, tween(240), label = "statusColor")
-
-    // 失败抖动 + 同帧触觉（逻辑与 v2.0.9 一致）；减少动效时保留触觉、去掉位移
+    val statusColor = convertStatusColor(ci)
     val hapticView = LocalView.current
-    val reduceMotion = LocalReduceMotion.current
-    var prevFailed by remember(ci.item.key) { mutableStateOf(ci.failed) }
-    val shakeX = remember { Animatable(0f) }
-    LaunchedEffect(ci.failed) {
-        if (ci.failed && !prevFailed) {
-            hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.REJECT)
-            if (!reduceMotion) {
-                for (d in listOf(-10f, 10f, -7f, 7f, -3f, 0f)) {
-                    shakeX.snapTo(d)
-                    delay(45)
-                }
-            }
-        }
-        prevFailed = ci.failed
-    }
+    val shakeX = rememberFailureShake(ci.item.key, ci.failed)
     // 左滑移除：阈值 60% + 撤销条（逻辑不变）
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
@@ -829,7 +931,7 @@ private fun ConvertItemRow(
                 // 会透过整块玻璃行显出来，静止状态看起来所有行都「失败」了
                 .background(rowBase)
                 .background(bg)
-                .graphicsLayer { translationX = shakeX.value }
+                .graphicsLayer { translationX = shakeX }
         ) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -838,29 +940,10 @@ private fun ConvertItemRow(
                 Box(Modifier.size(46.dp)) {
                     // 转换中：缩略图外圈一道不确定弧
                     if (busy) {
-                        if (LocalReduceMotion.current) {
-                            // 静态弧：固定角度，不建 infinite transition
-                            Canvas(Modifier.size(54.dp).align(Alignment.Center)) {
-                                drawArc(
-                                    color = busyColor,
-                                    startAngle = 70f, sweepAngle = 110f, useCenter = false,
-                                    style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-                                )
-                            }
-                        } else {
-                            val ringAngle by rememberInfiniteTransition(label = "ring").animateFloat(
-                                initialValue = 0f, targetValue = 360f,
-                                animationSpec = infiniteRepeatable(
-                                    tween(900, easing = LinearEasing)), label = "ringAngle"
-                            )
-                            Canvas(Modifier.size(54.dp).align(Alignment.Center)) {
-                                drawArc(
-                                    color = busyColor,
-                                    startAngle = -90f + ringAngle, sweepAngle = 110f, useCenter = false,
-                                    style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-                                )
-                            }
-                        }
+                        BusyProgressArc(
+                            modifier = Modifier.align(Alignment.Center),
+                            color = busyColor
+                        )
                     }
                     Box(
                         Modifier
@@ -881,39 +964,12 @@ private fun ConvertItemRow(
                         )
                     }
                     // 状态角标：玻璃圆钮 + 符号；弹入动画保留
-                    val badge: Triple<String, Color, Color>? = when {
-                        ci.failed -> Triple("!", MaterialTheme.colorScheme.error,
-                            MaterialTheme.colorScheme.onError)
-                        lostGps -> Triple("!", status.warning, status.onWarning)
-                        ci.done -> Triple("✓", status.success, status.onSuccess)
-                        else -> null
-                    }
-                    val badgeScale by animateFloatAsState(
-                        targetValue = if (badge == null) 0.4f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "badgeScale"
+                    ConvertStatusBadge(
+                        badge = convertBadge(ci),
+                        modifier = Modifier.align(Alignment.BottomEnd),
+                        diameter = 19.dp,
+                        glyphSize = 10
                     )
-                    if (badge != null) {
-                        GlassCircle(
-                            size = 19.dp,
-                            tint = badge.second,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .graphicsLayer {
-                                    scaleX = badgeScale
-                                    scaleY = badgeScale
-                                }
-                        ) {
-                            Text(
-                                badge.first,
-                                style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                                    color = badge.third)
-                            )
-                        }
-                    }
                     // 实况小徽标（装饰，不占语义）
                     GlassCircle(
                         size = 16.dp,
@@ -1006,27 +1062,39 @@ private fun ConvertItemRow(
  */
 @Composable
 private fun ConvertItemGridCard(
+    modifier: Modifier = Modifier,
     ci: ConvertItem,
     onRemove: () -> Unit
 ) {
     val resolver = LocalContext.current.contentResolver
+    val reduceMotion = LocalReduceMotion.current
     val busy = isBusyStatus(ci.status)
     val lostGps = ci.done && ci.lostGps && !ci.failed
-    val status = statusColors
-    val tint = when {
+    val busyColor = MaterialTheme.colorScheme.primary
+    val statusColor = convertStatusColor(ci)
+    val shake = rememberFailureShake(ci.item.key, ci.failed)
+    val completionFlash = rememberCompletionFlash(ci.item.key, ci.done)
+    val tintTarget = when {
         ci.failed -> MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
         lostGps -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f)
         else -> Color.Transparent
     }
+    val tint by animateColorAsState(
+        tintTarget,
+        if (reduceMotion) snap() else tween(300),
+        label = "gridTint"
+    )
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .clip(continuousShape(16.dp))
             .background(
                 if (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
                     MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f)
-                else MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+                else MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
+            )
             .background(tint)
+            .graphicsLayer { translationX = shake }
             .semantics { contentDescription = "${ci.item.name}，${ci.status}" }
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
@@ -1035,28 +1103,43 @@ private fun ConvertItemGridCard(
                 runCatching { android.net.Uri.parse(it) }.getOrNull()
             } ?: ci.item.uri
             MediaThumbnail(thumbUri, resolver, Modifier.fillMaxSize())
-            // 状态角标（与列表行同一套符号/语义色）
-            val badge: Triple<String, Color, Color>? = when {
-                ci.failed -> Triple("!", MaterialTheme.colorScheme.error,
-                    MaterialTheme.colorScheme.onError)
-                lostGps -> Triple("!", status.warning, status.onWarning)
-                ci.done -> Triple("✓", status.success, status.onSuccess)
-                else -> null
-            }
-            badge?.let { (glyph, bg, fg) ->
+
+            if (completionFlash > 0.001f) {
                 Box(
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(bg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(glyph, color = fg, style = TextStyle(
-                        fontSize = 13.sp, fontWeight = FontWeight.Bold))
-                }
+                    Modifier.fillMaxSize().background(
+                        Color.White.copy(alpha = completionFlash * 0.22f)
+                    )
+                )
             }
+
+            if (busy) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.36f)))
+                BusyProgressArc(
+                    modifier = Modifier.align(Alignment.Center).testTag("grid_convert_busy"),
+                    color = busyColor,
+                    diameter = 64.dp,
+                    strokeWidth = 3.dp
+                )
+                Text(
+                    if (ci.status.startsWith("重新转换")) "重新转换中…" else "转换中…",
+                    style = TextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    ),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp)
+                )
+            }
+
+            ConvertStatusBadge(
+                badge = convertBadge(ci),
+                modifier = Modifier.align(Alignment.BottomEnd)
+                    .padding(6.dp)
+                    .testTag("grid_convert_badge"),
+                diameter = 22.dp,
+                glyphSize = 13
+            )
+
             // 移除：48dp 触点（转换中禁用，与左滑语义一致）
             if (!busy) {
                 Box(
@@ -1074,7 +1157,8 @@ private fun ConvertItemGridCard(
                         Icon(
                             Icons.Filled.Close, "移除",
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(15.dp))
+                            modifier = Modifier.size(15.dp)
+                        )
                     }
                 }
             }
@@ -1086,6 +1170,37 @@ private fun ConvertItemGridCard(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
         )
+        if (busy) {
+            Text(
+                ci.status,
+                style = TextStyle(fontSize = 10.sp, color = statusColor),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+            )
+        } else {
+            AnimatedContent(
+                targetState = ci.status,
+                transitionSpec = {
+                    if (reduceMotion) {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    } else {
+                        fadeIn(tween(160, easing = EaseOutStrong)) togetherWith
+                            fadeOut(tween(120))
+                    }
+                },
+                label = "gridStatus"
+            ) { statusText ->
+                Text(
+                    statusText,
+                    style = TextStyle(fontSize = 10.sp, color = statusColor),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
     }
 }
 
