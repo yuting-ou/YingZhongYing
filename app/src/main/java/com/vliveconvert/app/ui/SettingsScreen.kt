@@ -40,15 +40,11 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.animation.core.spring
@@ -59,7 +55,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -661,7 +656,6 @@ private fun settingsDescriptionStyle() = TextStyle(fontSize = 12.sp, lineHeight 
 /** 性能旋钮行：标题 + 当前值 + 滑杆（读屏读「标题，当前值」）。
  *  动效：程序性变更（点预设/开关）时旋钮弹簧滑移到新值，拖动中直接跟手不打架；
  *  整数档滑杆跨档时 CLOCK_TICK 触觉（音量条同款）。减少动效时全部退化为直变。 */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PerfSlider(
     title: String,
@@ -672,18 +666,7 @@ private fun PerfSlider(
     hapticStep: Boolean,
     onChange: (Float) -> Unit
 ) {
-    val view = LocalView.current
     val reduceMotion = LocalReduceMotion.current
-    val interaction = remember { MutableInteractionSource() }
-    val dragged by interaction.collectIsDraggedAsState()
-    // 预设应用时旋钮滑移（拖动中用原始值，动画不能和手指打架）
-    val animated = animateFloatAsState(
-        targetValue = value.coerceIn(range.start, range.endInclusive),
-        animationSpec = spring(dampingRatio = 0.9f, stiffness = 420f),
-        label = "perfKnob_$title"
-    )
-    val shown = if (dragged || reduceMotion) value else animated.value
-    var lastStep by remember(title) { mutableIntStateOf(value.roundToInt()) }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = settingsCardTitleStyle(),
@@ -703,28 +686,19 @@ private fun PerfSlider(
                     color = MaterialTheme.colorScheme.primary)
             }
         }
-        Slider(
-            value = shown.coerceIn(range.start, range.endInclusive),
-            onValueChange = { raw ->
-                if (hapticStep) {
-                    val step = raw.roundToInt()
-                    if (step != lastStep) {
-                        lastStep = step
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    }
-                }
-                onChange(raw)
-            },
+        LiquidGlassSlider(
+            title = title,
+            value = value,
             valueRange = range,
             steps = steps,
-            interactionSource = interaction,
-            thumb = { GlassSliderThumb(pressed = dragged) },
-            track = { state -> GlassSliderTrack(state) },
+            valueLabel = valueLabel,
+            hapticStep = hapticStep,
+            onValueChange = onChange,
             modifier = Modifier.fillMaxWidth()
-                .semantics { contentDescription = "$title，$valueLabel" }
         )
     }
 }
+
 
 /** 一键预设：三枚等宽玻璃胶囊（动作，不表示选中态）。 */
 @Composable
@@ -957,81 +931,5 @@ private fun GlassSwitch(checked: Boolean, enabled: Boolean) {
                     )
             )
         }
-    }
-}
-
-@Composable
-private fun GlassSliderThumb(pressed: Boolean) {
-    val dark = isDarkGlass()
-    val reduceMotion = LocalReduceMotion.current
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && !reduceMotion) 1.12f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 520f),
-        label = "glassSliderThumb"
-    )
-    Box(
-        Modifier
-            .size(24.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .shadow(
-                6.dp, CircleShape, clip = false,
-                ambientColor = Color.Black.copy(alpha = if (dark) 0.38f else 0.16f),
-                spotColor = Color.Black.copy(alpha = if (dark) 0.28f else 0.10f)
-            )
-            .clip(CircleShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.White, if (dark) Color(0xFFD9DBE4) else Color(0xFFF3F2F8))
-                )
-            )
-            .border(1.2.dp, Color.White.copy(alpha = if (dark) 0.28f else 0.95f), CircleShape)
-    ) {
-        Box(
-            Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 3.dp)
-                .width(12.dp)
-                .height(5.dp)
-                .clip(CircleShape)
-                .background(Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.15f))
-                ))
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun GlassSliderTrack(state: SliderState) {
-    val dark = isDarkGlass()
-    val primary = MaterialTheme.colorScheme.primary
-    val span = (state.valueRange.endInclusive - state.valueRange.start).coerceAtLeast(0.0001f)
-    val fraction = ((state.value - state.valueRange.start) / span).coerceIn(0f, 1f)
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(10.dp)
-            .clip(CircleShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        if (dark) Color(0xFF2A2A31) else Color(0xFFD3D1DE),
-                        if (dark) Color(0xFF35353E) else Color(0xFFE2E0EA)
-                    )
-                )
-            )
-            .border(1.dp, Color.White.copy(alpha = if (dark) 0.12f else 0.55f), CircleShape)
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth(fraction)
-                .fillMaxHeight()
-                .clip(CircleShape)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(primary.copy(alpha = if (dark) 0.78f else 0.66f), primary)
-                    )
-                )
-        )
     }
 }
