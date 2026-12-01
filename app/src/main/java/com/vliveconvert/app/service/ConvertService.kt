@@ -478,13 +478,13 @@ class ConvertService : Service() {
             // 失败/恢复都必须一眼可见，用户不必再进相册巡查。
             val locNote = when {
                 unsavedLocation ->
-                    "位置：⚠ 未能写入可用 EXIF（原图已保留，可重转找回）"
+                    "位置：⚠ 未能写入 GPS，原图已保留"
                 result.gpsInjected && result.gpsCoordsSource == "xmp" ->
-                    "位置：源 EXIF 无可用坐标，已从 XMP 恢复并写入 EXIF"
+                    "位置：EXIF 无坐标，已从 XMP 恢复写入"
                 result.gpsInjected && result.gpsCoordsSource == "video" ->
-                    "位置：源 EXIF 无可用坐标，已从视频段恢复并写入 EXIF"
+                    "位置：EXIF 无坐标，已从视频段恢复写入"
                 result.exifGpsUnusable ->
-                    "位置：EXIF 的 GPS 段不可解析（源本身无可交付坐标）"
+                    "位置：EXIF 的 GPS 段不可解析"
                 else -> null
             }
             // 精确「已转」索引：源路径 → 产物 URI（选择器据此标记/筛选，不依赖名称猜测）

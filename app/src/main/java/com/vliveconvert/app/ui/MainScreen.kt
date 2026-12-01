@@ -181,10 +181,9 @@ fun MainScreen(
         viewMode = mode
         prefs.edit().putString("main_view_mode", mode).apply()
     }
-    // 列表容器底边 与 Dock 顶边的实测位置：用来算「Dock 到底盖住了多少」。
+    // 列表容器底边 与 摘要胶囊顶边的实测位置：用来算「浮层到底盖住了多少」。
     // 别用常量估——Dock 三态高度不同，实测在 360dp 机器上盖住 152dp 而不是 132dp。
     var listBottomPx by remember { mutableFloatStateOf(0f) }
-    var dockTopPx by remember { mutableFloatStateOf(0f) }
     var summaryTopPx by remember { mutableFloatStateOf(0f) }
 
     // 滚动降成本（opt-in，默认关）：滚动期间临时降低玻璃采样，停手即恢复，观感不丢。
@@ -225,7 +224,7 @@ fun MainScreen(
                 Notice("未授予「位置」权限，转换会丢失 GPS 地点信息",
                     "去授权", statusColors.warning, Icons.Filled.LocationOn, onGrantLocation))
             if (reconvertCount > 0 && !isConverting) add(
-                Notice("$reconvertCount 张照片没有位置信息，授权后可一键找回",
+                Notice("$reconvertCount 张照片缺位置信息，授权后可找回",
                     "重新转换", MaterialTheme.colorScheme.tertiary,
                     Icons.Filled.Refresh, onReconvertLostGps))
             if (pendingRestoreCount > 0) add(
@@ -328,9 +327,9 @@ fun MainScreen(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    // end 6dp：「清空」在 48dp 触摸区内居中，自身留白约 10dp，6+10=16dp
-                    // 落到全页右基线（与左缘 16dp 对称）
-                    .padding(start = 16.dp, end = 12.dp, bottom = 6.dp),
+                    // end 6dp：文字按钮的视觉字缘比 48dp 触控框缩进 10dp，
+                    // 6+10=16dp，正好落到全页右基线（与左缘 16dp 对称）
+                    .padding(start = 16.dp, end = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -423,6 +422,12 @@ fun MainScreen(
                             }
                         }
                         val visibleHeight = (listMaxHeight - occluded).coerceAtLeast(0.dp)
+                        // 底部淡出：滚动内容到浮层（胶囊 + Dock）附近渐隐。
+                        // 只挡 Dock 还不够——胶囊和 Dock 之间那 28dp 缝隙会露出
+                        // 一行原文，胶囊玻璃底下也会透出可读的文字。solid 段直接
+                        // 顶到胶囊上沿，斜坡再上探 28dp。
+                        val fadeRampPx = with(density) { 28.dp.toPx() }
+                        val fadeSolidPx = with(density) { occluded.toPx() }
                         // 估算按「单项高 × 行数 + 一行余量」：宁可多留一行，也不能让最后一张
                         // 卡在 Dock 底下滚不出来（网格按 3 列向上取整行数）
                         val rowCount = if (viewMode == "grid") (items.size + 2) / 3 else items.size
@@ -442,7 +447,8 @@ fun MainScreen(
                                 LazyVerticalGrid(
                                     columns = GridCells.Fixed(3),
                                     state = gridState,
-                                    modifier = Modifier.fillMaxWidth().heightIn(max = listMaxHeight),
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = listMaxHeight)
+                                        .fadeOutTail(fadeRampPx, fadeSolidPx),
                                     contentPadding = PaddingValues(
                                         start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp + listBottomInset),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -464,7 +470,8 @@ fun MainScreen(
                             } else {
                                 LazyColumn(
                                     state = listState,
-                                    modifier = Modifier.fillMaxWidth().heightIn(max = listMaxHeight),
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = listMaxHeight)
+                                        .fadeOutTail(fadeRampPx, fadeSolidPx),
                                     contentPadding = PaddingValues(
                                         top = 4.dp, bottom = 4.dp + listBottomInset),
                                     verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -529,8 +536,7 @@ fun MainScreen(
                 onPick = onAddMore,
                 onStart = onStartConvert,
                 onCancel = onCancelConvert,
-                onSettings = onOpenSettings,
-                onDockTop = { dockTopPx = it }
+                onSettings = onOpenSettings
             )
         }
     }
@@ -622,11 +628,25 @@ private fun DockSummary(
     } else {
         "输出 ${if (moveToCamera) "DCIM/Camera" else outputRelPath} · 删原图 ${if (deleteOriginal) "开" else "关"}"
     }
+    // 整块胶囊可点（进设置）：无涟漪，靠「轻微收一下 + 文字变淡」给按下的实感
+    val pressSource = remember { MutableInteractionSource() }
+    val pressed by pressSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        if (pressed) 0.985f else 1f, tween(110), label = "capsulePress"
+    )
+    val pressAlpha by animateFloatAsState(
+        if (pressed) 0.88f else 1f, tween(110), label = "capsuleAlpha"
+    )
     Column(
         Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                alpha = pressAlpha
+            }
             .clip(continuousShape(10.dp))
-            .clickableNoRipple(onOpenSettings)
+            .clickableNoRipple(onOpenSettings, pressSource)
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -658,7 +678,7 @@ private fun DockSummary(
             Text(
                 second,
                 style = TextStyle(
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 ),
                 maxLines = 1,
@@ -1095,11 +1115,13 @@ private fun ConvertItemRow(
                         style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
                         onClick = onReconvert
                     )
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(8.dp))
                 }
                 // 分享产物（已完成且有导出 URI 的行才出现）
                 if (ci.done && !ci.failed && ci.outUri != null) {
-                    GlassIconTile(size = 28.dp, onClick = onShare,
+                    // 密集行：热区收到 40dp。48dp 会越过 8dp 间距压到隔壁图标上，
+                    // 命中落到后绘制的那个（点分享的右半边会变成删除）
+                    GlassIconTile(size = 28.dp, hitBox = 40.dp, onClick = onShare,
                         contentDescription = "分享实况照片") {
                         Icon(
                             Icons.Filled.Share,
@@ -1108,10 +1130,10 @@ private fun ConvertItemRow(
                             modifier = Modifier.size(14.dp)
                         )
                     }
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(8.dp))
                 }
                 if (!busy) {
-                    GlassIconTile(size = 28.dp, onClick = onRemove,
+                    GlassIconTile(size = 28.dp, hitBox = 40.dp, onClick = onRemove,
                         contentDescription = "移除") {
                         Icon(
                             Icons.Filled.Close,

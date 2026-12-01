@@ -106,7 +106,7 @@ internal fun LiquidGlassSlider(
         label = "liquidSliderWidth"
     )
     val thumbHeight by animateDpAsState(
-        targetValue = if (pressed) 58.dp else 40.dp,
+        targetValue = if (pressed) 52.dp else 40.dp,
         animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.60f, stiffness = 520f),
         label = "liquidSliderHeight"
     )
@@ -142,7 +142,9 @@ internal fun LiquidGlassSlider(
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
-            .height(68.dp)
+            // 52dp：轨道居中后与上方标题留 19dp（68dp 时是 27dp，标题和滑杆会读成两块）；
+            // 恰好容纳按下时的 52dp 透镜，热区仍高于 48dp 下限
+            .height(52.dp)
             .semantics {
                 contentDescription = "$title，$valueLabel"
                 progressBarRangeInfo = ProgressBarRangeInfo(
@@ -194,7 +196,7 @@ internal fun LiquidGlassSlider(
         val thumbCenter = inset + fraction * usable
         val trackHeight = 14.dp
         val thumbLeft = with(density) { (thumbCenter - thumbWidth.toPx() / 2f).toDp() }
-        val thumbTop = with(density) { ((68.dp.toPx() - thumbHeight.toPx()) / 2f).toDp() }
+        val thumbTop = with(density) { ((52.dp.toPx() - thumbHeight.toPx()) / 2f).toDp() }
 
         // 玻璃凹槽
         Box(

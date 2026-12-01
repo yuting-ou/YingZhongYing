@@ -71,9 +71,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -892,6 +895,43 @@ fun GlassTextField(
     )
 }
 
+/**
+ * 底部淡出：滚动内容进入浮动底栏区域时渐隐。
+ *
+ * 用 DstOut 抹掉内容自身的 alpha，而不是盖一层色——底下是玻璃面板，
+ * 盖色会糊成一块脏底，抹 alpha 才能让面板的玻璃自然透出来。
+ * 代价是一层离屏缓冲（只在列表这一个节点上）。
+ *
+ * @param rampPx 渐隐斜坡长度（渐变带）
+ * @param solidFromBottomPx 从节点底边往上量、到这里开始**完全**抹掉；
+ *        传「节点底边 − Dock 顶边」即可让内容在 Dock 上沿之前彻底消失，
+ *        底栏下沿和导航栏之间就不会再露出半行文字
+ */
+fun Modifier.fadeOutTail(rampPx: Float, solidFromBottomPx: Float): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val ramp = rampPx.coerceIn(0f, size.height)
+        val solid = solidFromBottomPx.coerceIn(0f, size.height)
+        val top = (size.height - solid - ramp).coerceAtLeast(0f)
+        if (size.height > top) {
+            // 只抹底部的这一条：drawRect 默认铺满整个节点，而渐变在 endY 之外会
+            // 钳到最后一个色标（全黑 = 全擦），所以 rect 要显式从 top 开始画。
+            // 渐变方向必须是 透明 → 全黑：反着写就成了「上沿立刻消失、到屏幕底又冒出来」
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    1f to Color.Black,
+                    startY = top,
+                    endY = top + ramp
+                ),
+                topLeft = Offset(0f, top),
+                size = Size(size.width, size.height - top),
+                blendMode = BlendMode.DstOut
+            )
+        }
+    }
+
 /** 发丝分隔线（玻璃上不能用实色线，会显脏） */
 @Composable
 fun GlassDivider(startInset: Dp = 0.dp, endInset: Dp = 0.dp) {
@@ -915,6 +955,12 @@ fun GlassIconTile(
     tint: Color? = null,
     modifier: Modifier = Modifier,
     cornerFraction: Float = 0.26f,
+    /**
+     * 点击热区边长（默认 48dp 无障碍下限）。
+     * 热区是**溢出**布局的透明代理，并排两个磁贴时 48dp 热区会互相压住对方的图标，
+     * 命中落到后绘制的那个上——密集行里要按间距收小（见 ConvertItemRow）。
+     */
+    hitBox: Dp = 48.dp,
     /** 点击语义挂到 48dp 触控代理上（传入后内层图标应传 null，避免读屏重复播报） */
     contentDescription: String? = null,
     onClick: (() -> Unit)? = null,
@@ -961,7 +1007,7 @@ fun GlassIconTile(
         if (onClick != null) {
             Box(
                 Modifier
-                    .requiredSize(48.dp.coerceAtLeast(size))
+                    .requiredSize(hitBox.coerceAtLeast(size))
                     .clickable(
                         interactionSource = interaction,
                         indication = null,

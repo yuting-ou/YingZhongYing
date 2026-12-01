@@ -153,7 +153,6 @@ internal fun LiquidDock(
     onStart: () -> Unit,
     onCancel: () -> Unit,
     onSettings: () -> Unit,
-    onDockTop: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -226,8 +225,7 @@ internal fun LiquidDock(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(dockHeight)
-                .align(Alignment.BottomCenter)
-                .onGloballyPositioned { onDockTop(it.positionInRoot().y) },
+                .align(Alignment.BottomCenter),
             radius = dockHeight / 2,
             optics = LiquidGlassOptics(
                 strength = 38.dp, chroma = 8.dp, band = 32.dp,

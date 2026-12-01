@@ -251,7 +251,7 @@ internal fun SettingsScreen(
                                 Spacer(Modifier.height(12.dp))
                                 Text("一键预设（填充下面四个旋钮）", style = settingsDescriptionStyle(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.height(2.dp))
+                                Spacer(Modifier.height(6.dp))
                                 // 量墨迹：InlineTextButton 文字内边距 10dp，行整体左移 10dp
                                 // 让「省电/均衡/性能」的字左缘与下方旋钮标题左缘对齐
                                 val view = LocalView.current
@@ -436,7 +436,8 @@ internal fun SettingsScreen(
 private fun SettingsSection(title: String) {
     Spacer(Modifier.height(24.dp))
     Row(
-        Modifier.padding(start = 12.dp, bottom = 8.dp),
+        // start = 0：短横线要和卡片左缘同一条竖线（此前 12dp 缩进让它悬在卡片外侧一格）
+        Modifier.padding(start = 0.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
