@@ -496,8 +496,8 @@ fun MainScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             LiquidGlassBox(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
-                radius = 13.dp,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                radius = 26.dp,
                 optics = LiquidGlassOptics(strength = 20.dp, band = 18.dp, tint = 0.10f)
             ) {
                 DockSummary(
@@ -506,6 +506,8 @@ fun MainScreen(
                     progress = progress,
                     progressDetail = progressDetail,
                     pendingCount = pendingCount,
+                    totalCount = items.size,
+                    finishedCount = items.count { it.done || it.failed },
                     moveToCamera = moveToCamera,
                     outputRelPath = outputRelPath,
                     deleteOriginal = deleteOriginal,
@@ -536,74 +538,81 @@ private fun DockSummary(
     progress: Float,
     progressDetail: String,
     pendingCount: Int,
+    totalCount: Int,
+    finishedCount: Int,
     moveToCamera: Boolean,
     outputRelPath: String,
     deleteOriginal: Boolean,
     onOpenSettings: () -> Unit
 ) {
-    Row(
+    val headline = if (isConverting || finishedCount > 0) {
+        "已处理 $finishedCount/$totalCount 张"
+    } else {
+        "已选 $totalCount 张"
+    }
+    val trailing = when {
+        isConverting -> "${(progress * 100).toInt()}%"
+        pendingCount > 0 -> "$pendingCount 张待转换"
+        else -> "完成"
+    }
+    val second = if (isConverting || finishedBeat) {
+        progressDetail.ifEmpty { if (finishedBeat) "已处理 $finishedCount/$totalCount" else "正在转换" }
+    } else {
+        "输出 ${if (moveToCamera) "DCIM/Camera" else outputRelPath} · 删原图 ${if (deleteOriginal) "开" else "关"}"
+    }
+    Column(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 20.dp)
-            .clip(continuousShape(8.dp))
+            .clip(continuousShape(10.dp))
             .clickableNoRipple(onOpenSettings)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
-        if (isConverting || finishedBeat) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                progressDetail.ifEmpty { if (finishedBeat) "转换完成" else "正在转换" },
-                style = TextStyle(fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant),
+                headline,
+                style = TextStyle(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                "${(progress * 100).toInt()}%",
+                trailing,
                 style = TextStyle(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     fontFeatureSettings = "tnum",
                     color = MaterialTheme.colorScheme.primary
-                )
+                ),
+                maxLines = 1
             )
-            Spacer(Modifier.width(10.dp))
+        }
+        Spacer(Modifier.height(2.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "设置 ›",
-                style = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
-            )
-        } else {
-            Text(
-                "输出 ${if (moveToCamera) "DCIM/Camera" else outputRelPath}",
-                style = TextStyle(fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant),
+                second,
+                style = TextStyle(
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Spacer(Modifier.width(6.dp))
-            Box(
-                Modifier.size(5.dp).clip(CircleShape).background(
-                    if (deleteOriginal) MaterialTheme.colorScheme.error
-                    else statusColors.success)
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                "删原图 ${if (deleteOriginal) "开" else "关"}",
-                style = TextStyle(fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant),
-                maxLines = 1
-            )
             Spacer(Modifier.width(8.dp))
             Text(
                 "设置 ›",
-                style = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                style = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.primary),
+                maxLines = 1
             )
         }
     }
 }
+
 
 @Composable
 private fun EmptyState(onAdd: () -> Unit) {
