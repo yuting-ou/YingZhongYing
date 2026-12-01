@@ -3,6 +3,7 @@ package com.vliveconvert.app.ui.dock
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -55,7 +55,12 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.ImageVector.Builder
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
@@ -81,7 +86,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp as lerpDp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.zIndex
+import com.vliveconvert.app.ui.LocalReduceMotion
 import com.vliveconvert.app.ui.isDarkGlass
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -92,6 +99,43 @@ import kotlin.math.roundToInt
 private enum class Slot { Pick, Convert, Settings }
 
 private const val SLOT_COUNT = 3
+
+
+/** 选择照片：自绘相册图标（core 图标集没有 Image/Photo）。 */
+private val PickPhotoIcon: ImageVector = ImageVector.Builder(
+    name = "PickPhoto",
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f
+).apply {
+    path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.7f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        moveTo(5f, 4f)
+        lineTo(19f, 4f)
+        quadTo(21f, 4f, 21f, 6f)
+        lineTo(21f, 18f)
+        quadTo(21f, 20f, 19f, 20f)
+        lineTo(5f, 20f)
+        quadTo(3f, 20f, 3f, 18f)
+        lineTo(3f, 6f)
+        quadTo(3f, 4f, 5f, 4f)
+        close()
+        moveTo(3.5f, 17f)
+        lineTo(8.5f, 12f)
+        lineTo(12.5f, 16f)
+        lineTo(15.5f, 13f)
+        lineTo(20.5f, 18f)
+        moveTo(9.5f, 8.6f)
+        arcTo(1.1f, 1.1f, 0f, true, true, 7.3f, 8.6f)
+        arcTo(1.1f, 1.1f, 0f, true, true, 9.5f, 8.6f)
+    }
+}.build()
 
 /**
  * 主界面液态玻璃底栏：三槽 + 按住冒出的可拖动玻璃透镜。
@@ -114,6 +158,7 @@ internal fun LiquidDock(
 ) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
 
     val dockHeight = 72.dp
@@ -210,7 +255,8 @@ internal fun LiquidDock(
                         scope.launch {
                             lensAmount.animateTo(
                                 1f,
-                                spring(dampingRatio = 0.60f, stiffness = 540f)
+                                if (reduceMotion) snap()
+                                else spring(dampingRatio = 0.60f, stiffness = 540f)
                             )
                         }
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -244,20 +290,25 @@ internal fun LiquidDock(
                         val target = nearest(lastX)
                         val targetX = centers[target]
                         val velocity = dragVelocity
-                        releaseJob = scope.launch {
-                            animate(
-                                initialValue = lensX,
-                                targetValue = targetX,
-                                animationSpec = spring(dampingRatio = 0.55f, stiffness = 300f),
-                                initialVelocity = velocity
-                            ) { v, _ -> lensX = v }
-                        }
-                        scope.launch {
-                            delay(70)
-                            lensAmount.animateTo(
-                                0f,
-                                spring(dampingRatio = 0.72f, stiffness = 420f)
-                            )
+                        if (reduceMotion) {
+                            lensX = targetX
+                            scope.launch { lensAmount.snapTo(0f) }
+                        } else {
+                            releaseJob = scope.launch {
+                                animate(
+                                    initialValue = lensX,
+                                    targetValue = targetX,
+                                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 300f),
+                                    initialVelocity = velocity
+                                ) { v, _ -> lensX = v }
+                            }
+                            scope.launch {
+                                delay(70)
+                                lensAmount.animateTo(
+                                    0f,
+                                    spring(dampingRatio = 0.72f, stiffness = 420f)
+                                )
+                            }
                         }
                         if (!dragged) {
                             val slot = slotAt(startX, centers)
@@ -355,9 +406,11 @@ private fun BoxScope.LensOverlay(
     if (amount <= 0.01f || rowWidthPx <= 1f) return
     val density = LocalDensity.current
     val dark = isDarkGlass()
+    val reduceMotion = LocalReduceMotion.current
     val baseWidth = 58.dp
     val baseHeight = 46.dp
-    val stretch = (abs(dragVelocity) * 0.00042f).coerceAtMost(0.30f) * amount
+    val stretch = if (reduceMotion) 0f
+    else (abs(dragVelocity) * 0.00042f).coerceAtMost(0.30f) * amount
     val w = lerpDp(baseWidth, maxWidth, amount) * (1f + stretch)
     val h = lerpDp(baseHeight, maxHeight, amount) * (1f - stretch * 0.36f)
     val wPx = with(density) { w.toPx() }
@@ -548,7 +601,7 @@ private fun DockRowContent(
         verticalAlignment = Alignment.CenterVertically
     ) {
         DockSideSlot(
-            icon = Icons.Filled.Add,
+            icon = PickPhotoIcon,
             label = "选择",
             enabled = pickEnabled,
             description = "选择照片",
@@ -642,9 +695,12 @@ private fun ConvertSlot(
     modifier: Modifier = Modifier
 ) {
     val dark = isDarkGlass()
-    val gradTop = if (dark) Color(0xFFC7D4F2) else Color(0xFF4C618E)
-    val gradBottom = if (dark) Color(0xFFA3B6DF) else Color(0xFF2C3E63)
-    val contentColor = if (dark) Color(0xFF182033) else Color.White
+    // 主键跟随莫奈取色：用主题 primary 派生液体渐变，文字用 onPrimary 保证对比
+    val primary = MaterialTheme.colorScheme.primary
+    val gradTop = if (dark) lerp(primary, Color.White, 0.10f)
+    else lerp(primary, Color.White, 0.14f)
+    val gradBottom = if (dark) primary else lerp(primary, Color.Black, 0.08f)
+    val contentColor = MaterialTheme.colorScheme.onPrimary
     val label = when {
         finishedBeat && !isConverting -> "完成"
         isConverting -> "取消转换"
@@ -687,7 +743,8 @@ private fun ConvertSlot(
                 )
                 .border(
                     1.dp,
-                    Color.White.copy(alpha = if (enabled) 0.55f else 0.18f),
+                    if (enabled) contentColor.copy(alpha = 0.30f)
+                    else Color.White.copy(alpha = 0.18f),
                     CircleShape
                 ),
             contentAlignment = Alignment.Center
@@ -701,7 +758,9 @@ private fun ConvertSlot(
                         style = TextStyle(
                             fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                             color = contentColor
-                        )
+                        ),
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
                 }
             } else if (finishedBeat) {
@@ -724,7 +783,9 @@ private fun ConvertSlot(
                         fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                         color = if (enabled) contentColor
                         else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    ),
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
             }
         }

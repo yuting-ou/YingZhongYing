@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -47,7 +48,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -73,7 +73,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -495,11 +494,7 @@ fun MainScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            LiquidGlassBox(
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                radius = 26.dp,
-                optics = LiquidGlassOptics(strength = 20.dp, band = 18.dp, tint = 0.10f)
-            ) {
+            StatusCapsule {
                 DockSummary(
                     isConverting = isConverting,
                     finishedBeat = finishedBeat,
@@ -528,6 +523,53 @@ fun MainScreen(
             )
         }
     }
+    }
+}
+
+@Composable
+private fun StatusCapsule(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val dark = isDarkGlass()
+    val shape = continuousShape(26.dp)
+    val shadowShape = RoundedCornerShape(26.dp)
+    val base = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .shadow(
+                16.dp, shadowShape, clip = false,
+                ambientColor = Color.Black.copy(alpha = if (dark) 0.42f else 0.14f),
+                spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.08f)
+            )
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        if (dark) lerp(base, Color.White, 0.04f) else base,
+                        if (dark) base else lerp(base, Color.Black, 0.04f)
+                    )
+                )
+            )
+            .border(
+                1.dp,
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (dark) 0.24f else 0.88f),
+                        Color.White.copy(alpha = if (dark) 0.06f else 0.26f)
+                    )
+                ),
+                shadowShape
+            )
+    ) {
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = if (dark) 0.06f else 0.22f), Color.Transparent),
+                    endY = 180f
+                )
+            )
+        )
+        Column(content = content)
     }
 }
 
