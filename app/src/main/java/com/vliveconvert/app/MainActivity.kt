@@ -1589,14 +1589,21 @@ class MainActivity : ComponentActivity() {
                         dismissLabel = "暂不",
                         onDismissAction = { showAllFilesDialog = false }
                     ) {
-                        Text(
-                            "以下功能依赖「所有文件访问权限」：\n\n" +
-                            "• 修复文件时间：修改已导出文件的「修改时间」属性\n\n" +
-                            "• 转换后删除原图：删除不再弹系统确认框，被删文件会进入 vivo 相册的" +
-                            "「第三方删除拦截」，可在相册中恢复；未授权时删除走系统回收站" +
-                            "（30 天内可在本应用恢复）\n\n" +
-                            "是否前往授权？"
-                        )
+                        // 逐条挂「圆点 + 悬挂缩进」：原来是一整段带 "\n\n" 的文本，
+                        // 长条目换行后第二行顶到对话框最左边，圆点起不到分条作用
+                        Column {
+                            Text("以下功能依赖「所有文件访问权限」：")
+                            Spacer(Modifier.height(10.dp))
+                            DialogBullet("修复文件时间：改写已导出文件的「修改时间」")
+                            Spacer(Modifier.height(10.dp))
+                            DialogBullet(
+                                "转换后删除原图：删除不再弹系统确认框，被删文件会进入 vivo 相册的" +
+                                "「第三方删除拦截」，可在相册中恢复；未授权时删除走系统回收站" +
+                                "（30 天内可在本应用恢复）"
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text("是否前往授权？")
+                        }
                     }
                 }
 
@@ -3086,5 +3093,17 @@ internal fun BatchLogRow(e: BatchLogEntry, onOpen: ((String) -> Unit)? = null) {
             style = TextStyle(fontSize = 12.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+/**
+ * 对话框里的分条说明：圆点固定宽度、正文 weight(1f)，
+ * 长条目换行时第二行与正文左缘对齐（悬挂缩进），不会顶回圆点下面。
+ */
+@Composable
+private fun DialogBullet(text: String) {
+    Row(Modifier.fillMaxWidth()) {
+        Text("•", modifier = Modifier.width(14.dp))
+        Text(text, modifier = Modifier.weight(1f))
     }
 }

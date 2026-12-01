@@ -303,7 +303,8 @@ fun FixTimeScreen(
                 }
                 FixTimeContentState.Empty -> GlassEmptyErrorState(
                     title = "没有待修复的单文件实况",
-                    description = "仅显示修改时间与照片时间不一致的单文件实况；已一致的不会出现",
+                    // 手动断行：整句一排放不下，自动换行会把「出现」两个字单独甩到第二行
+                    description = "仅列出「修改时间」与拍摄时间不一致的单文件实况\n已一致的不会出现",
                     modifier = Modifier.fillMaxSize().padding(bottom = 48.dp)
                 )
                 FixTimeContentState.Content -> LazyVerticalGrid(
