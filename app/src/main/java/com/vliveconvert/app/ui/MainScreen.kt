@@ -92,6 +92,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
@@ -625,6 +627,8 @@ private fun DockSummary(
         "已选 $totalCount 张"
     }
     val trailing = when {
+        // 空列表时不能报「完成」：没选任何照片，右列只留披露箭头
+        totalCount == 0 -> ""
         isConverting -> "${(progress * 100).toInt()}%"
         pendingCount > 0 -> "$pendingCount 张待转换"
         else -> "完成"
@@ -643,7 +647,7 @@ private fun DockSummary(
     val pressAlpha by animateFloatAsState(
         if (pressed) 0.88f else 1f, tween(110), label = "capsuleAlpha"
     )
-    Column(
+    Box(
         Modifier
             .fillMaxWidth()
             .graphicsLayer {
@@ -653,34 +657,37 @@ private fun DockSummary(
             }
             .clip(continuousShape(10.dp))
             .clickableNoRipple(onOpenSettings, pressSource)
+            // 胶囊不再写「设置 ›」字样（重复入口 + 右缘对不齐），测试改认这个 tag 进设置
+            .testTag("dockSummarySettings")
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                headline,
-                style = TextStyle(
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                trailing,
-                style = TextStyle(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFeatureSettings = "tnum",
-                    color = MaterialTheme.colorScheme.primary
-                ),
-                maxLines = 1
-            )
-        }
-        Spacer(Modifier.height(2.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // 右列只保留一个对齐基准：两行文字右缘统一停在箭头列左侧（12dp 内边距 + 14dp 箭头列）
+        Column(Modifier.fillMaxWidth().padding(end = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    headline,
+                    style = TextStyle(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    trailing,
+                    style = TextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                        color = MaterialTheme.colorScheme.primary
+                    ),
+                    maxLines = 1
+                )
+            }
+            Spacer(Modifier.height(2.dp))
             Text(
                 second,
                 style = TextStyle(
@@ -689,15 +696,36 @@ private fun DockSummary(
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "设置 ›",
-                style = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.primary),
-                maxLines = 1
+                modifier = Modifier.fillMaxWidth()
             )
         }
+        DisclosureChevron(Modifier.align(Alignment.CenterEnd))
+    }
+}
+
+/**
+ * 胶囊右缘的披露箭头。
+ *
+ * 原先这里写的是第二行末尾的「设置 ›」：它和上一行的「完成」字身右缘差 16px，
+ * 而「›」本身只有 5px 宽、25px 高，读起来既不像对齐、也不像可点。整块药丸本来就是
+ * 「进设置」的同一个热区，这里是它唯一的提示，于是改成一根竖向居中、右缘贴 12dp
+ * 内边距的箭头——右上列只剩一个对齐基准。
+ */
+@Composable
+private fun DisclosureChevron(modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+    Canvas(modifier.size(width = 6.dp, height = 11.dp)) {
+        val stroke = 1.6.dp.toPx()
+        val inset = stroke * 0.7f
+        val path = Path().apply {
+            moveTo(inset, inset)
+            lineTo(size.width - inset, size.height / 2f)
+            lineTo(inset, size.height - inset)
+        }
+        drawPath(
+            path, color,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
     }
 }
 
