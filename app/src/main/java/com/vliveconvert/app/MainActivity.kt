@@ -1495,13 +1495,13 @@ class MainActivity : ComponentActivity() {
                     }
 
                     // 移除撤销条（Gmail 式）：滑动/按钮移除后 4 秒内可撤销。
-                    // bottom 抬高到底栏按钮上方——主界面底栏常驻（输出信息 + 开始转换），
-                    // 贴底会被按钮压住半截
+                    // bottom 要抬到状态胶囊上方——胶囊顶边距屏幕底约 209dp，
+                    // 原来 160dp 会压在胶囊上，两条文字叠在一起
                     ThemedSnackbarHost(
                         hostState = snackbarHostState,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 160.dp, start = 16.dp, end = 16.dp)
+                            .padding(bottom = 216.dp, start = 16.dp, end = 16.dp)
                     )
                 }
 

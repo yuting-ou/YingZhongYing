@@ -184,6 +184,7 @@ fun MainScreen(
     // 列表容器底边 与 摘要胶囊顶边的实测位置：用来算「浮层到底盖住了多少」。
     // 别用常量估——Dock 三态高度不同，实测在 360dp 机器上盖住 152dp 而不是 132dp。
     var listBottomPx by remember { mutableFloatStateOf(0f) }
+    var panelBottomPx by remember { mutableFloatStateOf(0f) }
     var summaryTopPx by remember { mutableFloatStateOf(0f) }
 
     // 滚动降成本（opt-in，默认关）：滚动期间临时降低玻璃采样，停手即恢复，观感不丢。
@@ -426,8 +427,10 @@ fun MainScreen(
                         // 只挡 Dock 还不够——胶囊和 Dock 之间那 28dp 缝隙会露出
                         // 一行原文，胶囊玻璃底下也会透出可读的文字。solid 段直接
                         // 顶到胶囊上沿，斜坡再上探 28dp。
+                        // 基准必须是「面板自己的底边」而不是列表容器底边：条目少时面板
+                        // 只包住内容，用容器底边算会把整块内容当成浮层区域全抹掉。
                         val fadeRampPx = with(density) { 28.dp.toPx() }
-                        val fadeSolidPx = with(density) { occluded.toPx() }
+                        val fadeSolidPx = (panelBottomPx - summaryTopPx).coerceAtLeast(0f)
                         // 估算按「单项高 × 行数 + 一行余量」：宁可多留一行，也不能让最后一张
                         // 卡在 Dock 底下滚不出来（网格按 3 列向上取整行数）
                         val rowCount = if (viewMode == "grid") (items.size + 2) / 3 else items.size
@@ -442,6 +445,9 @@ fun MainScreen(
                                 .fillMaxWidth()
                                 .wrapContentHeight()
                                 .glassSurface(radius = 24.dp)
+                                .onGloballyPositioned {
+                                    panelBottomPx = it.positionInRoot().y + it.size.height
+                                }
                         ) {
                             if (viewMode == "grid") {
                                 LazyVerticalGrid(

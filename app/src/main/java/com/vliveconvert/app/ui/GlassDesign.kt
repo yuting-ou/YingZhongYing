@@ -913,8 +913,10 @@ fun Modifier.fadeOutTail(rampPx: Float, solidFromBottomPx: Float): Modifier = th
         drawContent()
         val ramp = rampPx.coerceIn(0f, size.height)
         val solid = solidFromBottomPx.coerceIn(0f, size.height)
-        val top = (size.height - solid - ramp).coerceAtLeast(0f)
-        if (size.height > top) {
+        val top = size.height - solid - ramp
+        // top <= 0：节点本身就没伸进浮层区域（条目少、面板只包住内容），
+        // 这时不该淡出——硬画会把整块内容抹掉
+        if (top > 0f) {
             // 只抹底部的这一条：drawRect 默认铺满整个节点，而渐变在 endY 之外会
             // 钳到最后一个色标（全黑 = 全擦），所以 rect 要显式从 top 开始画。
             // 渐变方向必须是 透明 → 全黑：反着写就成了「上沿立刻消失、到屏幕底又冒出来」
