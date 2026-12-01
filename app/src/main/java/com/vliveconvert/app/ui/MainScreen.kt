@@ -110,6 +110,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import com.vliveconvert.app.R
 import com.vliveconvert.app.ui.theme.statusColors
@@ -183,6 +184,7 @@ fun MainScreen(
     // 别用常量估——Dock 三态高度不同，实测在 360dp 机器上盖住 152dp 而不是 132dp。
     var listBottomPx by remember { mutableFloatStateOf(0f) }
     var dockTopPx by remember { mutableFloatStateOf(0f) }
+    var summaryTopPx by remember { mutableFloatStateOf(0f) }
 
     // 滚动降成本（opt-in，默认关）：滚动期间临时降低玻璃采样，停手即恢复，观感不丢。
     // 滚动状态在 GlassScrollPauseScope 内读取——MainScreen 不随滚动起停重组
@@ -410,9 +412,14 @@ fun MainScreen(
                             }
                         }
                         val itemHeight = with(density) { firstItemPx.toDp() }
-                        // Dock 实际盖住的高度（列表容器底边 − Dock 顶边）；还没量到时按 0 处理
+                        // 摘要胶囊 + Dock 实际盖住的高度（列表容器底边 − 摘要顶边）；
+                        // 还没量到时按 0 处理，避免首帧出现巨大空白
                         val occluded = with(density) {
-                            (listBottomPx - dockTopPx).coerceAtLeast(0f).toDp()
+                            if (summaryTopPx > 0f) {
+                                (listBottomPx - summaryTopPx).coerceAtLeast(0f).toDp()
+                            } else {
+                                0.dp
+                            }
                         }
                         val visibleHeight = (listMaxHeight - occluded).coerceAtLeast(0.dp)
                         // 估算按「单项高 × 行数 + 一行余量」：宁可多留一行，也不能让最后一张
@@ -491,10 +498,13 @@ fun MainScreen(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .zIndex(10f)
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            StatusCapsule {
+            StatusCapsule(
+                modifier = Modifier.onGloballyPositioned { summaryTopPx = it.positionInRoot().y }
+            ) {
                 DockSummary(
                     isConverting = isConverting,
                     finishedBeat = finishedBeat,
@@ -527,13 +537,16 @@ fun MainScreen(
 }
 
 @Composable
-private fun StatusCapsule(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+private fun StatusCapsule(
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
     val dark = isDarkGlass()
     val shape = continuousShape(26.dp)
     val shadowShape = RoundedCornerShape(26.dp)
     val base = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
     Box(
-        Modifier
+        modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .shadow(

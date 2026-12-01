@@ -162,8 +162,8 @@ internal fun LiquidDock(
     val scope = rememberCoroutineScope()
 
     val dockHeight = 72.dp
-    val lensMaxWidth = 132.dp
-    val lensMaxHeight = 100.dp
+    val lensMaxWidth = 104.dp
+    val lensMaxHeight = 82.dp
     val totalHeight = dockHeight + 26.dp
     val dockCenterY = totalHeight - dockHeight / 2
     val rowInset = 8.dp
@@ -251,15 +251,17 @@ internal fun LiquidDock(
                         releaseJob?.cancel()
                         pressed = true
                         dragVelocity = 0f
-                        lensX = startX.coerceIn(minLensX, maxLensX)
+                        // 视觉对齐：按下时透镜先对准最近的槽位中心，而不是手指原始 x
+                        val pressedSlot = nearest(startX)
+                        lensX = centers[pressedSlot].coerceIn(minLensX, maxLensX)
                         scope.launch {
                             lensAmount.animateTo(
                                 1f,
                                 if (reduceMotion) snap()
-                                else spring(dampingRatio = 0.60f, stiffness = 540f)
+                                else spring(dampingRatio = 0.66f, stiffness = 460f)
                             )
                         }
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
 
                         var dragged = false
                         var lastX = startX
@@ -407,10 +409,10 @@ private fun BoxScope.LensOverlay(
     val density = LocalDensity.current
     val dark = isDarkGlass()
     val reduceMotion = LocalReduceMotion.current
-    val baseWidth = 58.dp
-    val baseHeight = 46.dp
+    val baseWidth = 54.dp
+    val baseHeight = 42.dp
     val stretch = if (reduceMotion) 0f
-    else (abs(dragVelocity) * 0.00042f).coerceAtMost(0.30f) * amount
+    else (abs(dragVelocity) * 0.00032f).coerceAtMost(0.16f) * amount
     val w = lerpDp(baseWidth, maxWidth, amount) * (1f + stretch)
     val h = lerpDp(baseHeight, maxHeight, amount) * (1f - stretch * 0.36f)
     val wPx = with(density) { w.toPx() }
@@ -431,7 +433,7 @@ private fun BoxScope.LensOverlay(
             .size(w, h)
             .zIndex(2f)
             .shadow(
-                22.dp, CircleShape, clip = false,
+                14.dp, CircleShape, clip = false,
                 ambientColor = Color.Black.copy(alpha = if (dark) 0.46f else 0.24f),
                 spotColor = Color.Black.copy(alpha = if (dark) 0.34f else 0.16f)
             )
@@ -440,11 +442,11 @@ private fun BoxScope.LensOverlay(
             .clearAndSetSemantics {},
         radius = h / 2,
         optics = LiquidGlassOptics(
-            strength = 72.dp, chroma = 14.dp, band = 52.dp, blur = 0.6.dp,
-            edgeWidth = 2.dp, edgeOpacity = 1f, light = 0.58f,
+            strength = 60.dp, chroma = 10.dp, band = 44.dp, blur = 0.6.dp,
+            edgeWidth = 1.6.dp, edgeOpacity = 1f, light = 0.58f,
             tint = if (dark) 0.12f else 0.06f
         ),
-        magnification = 1.22f,
+        magnification = 1.10f,
         alpha = amount,
         tintColor = if (dark) Color(0xFF353946) else Color(0xFFFFFFFF),
         surfaceAlpha = if (dark) 0.10f else 0.05f
@@ -484,8 +486,8 @@ private fun BoxScope.LensOverlay(
                 .width(rowWidthDp)
                 .height(72.dp)
                 .graphicsLayer {
-                    scaleX = 1.18f
-                    scaleY = 1.18f
+                    scaleX = 1.10f
+                    scaleY = 1.10f
                     transformOrigin = TransformOrigin(
                         (lensX / rowWidthPx).coerceIn(0f, 1f),
                         0.5f
@@ -534,19 +536,19 @@ private fun RainbowRim(modifier: Modifier, alpha: Float) {
                 Color(0xFFFF6B8A)
             )
         )
-        val wide = 6.dp.toPx()
+        val wide = 4.dp.toPx()
         drawRoundRect(
             brush = brush,
             topLeft = Offset(wide / 2f, wide / 2f),
             size = Size(size.width - wide, size.height - wide),
             cornerRadius = CornerRadius((size.height - wide) / 2f),
             style = Stroke(width = wide),
-            alpha = 0.18f * alpha,
+            alpha = 0.12f * alpha,
             blendMode = BlendMode.Screen
         )
         val chroma = 1.2.dp.toPx()
         drawRoundRect(
-            color = Color(0xFFFF4D6D).copy(alpha = 0.30f * alpha),
+            color = Color(0xFFFF4D6D).copy(alpha = 0.20f * alpha),
             topLeft = Offset(chroma, chroma),
             size = Size(size.width - chroma * 2f, size.height - chroma * 2f),
             cornerRadius = CornerRadius((size.height - chroma * 2f) / 2f),
@@ -554,21 +556,21 @@ private fun RainbowRim(modifier: Modifier, alpha: Float) {
             blendMode = BlendMode.Screen
         )
         drawRoundRect(
-            color = Color(0xFF4DD2FF).copy(alpha = 0.30f * alpha),
+            color = Color(0xFF4DD2FF).copy(alpha = 0.20f * alpha),
             topLeft = Offset(chroma * 1.8f, chroma * 1.8f),
             size = Size(size.width - chroma * 3.6f, size.height - chroma * 3.6f),
             cornerRadius = CornerRadius((size.height - chroma * 3.6f) / 2f),
             style = Stroke(width = 1.2.dp.toPx()),
             blendMode = BlendMode.Screen
         )
-        val line = 2.dp.toPx()
+        val line = 1.6.dp.toPx()
         drawRoundRect(
             brush = brush,
             topLeft = Offset(line / 2f, line / 2f),
             size = Size(size.width - line, size.height - line),
             cornerRadius = CornerRadius((size.height - line) / 2f),
             style = Stroke(width = line),
-            alpha = 0.78f * alpha,
+            alpha = 0.58f * alpha,
             blendMode = BlendMode.Screen
         )
         drawRoundRect(
