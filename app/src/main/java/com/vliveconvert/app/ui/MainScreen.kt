@@ -120,6 +120,7 @@ import com.vliveconvert.app.ui.theme.DesignTokens
 import com.vliveconvert.app.ui.dock.LiquidDock
 import com.vliveconvert.app.ui.dock.LiquidGlassBox
 import com.vliveconvert.app.ui.dock.LiquidGlassOptics
+import com.vliveconvert.app.ui.dock.RainbowRim
 
 /**
  * 主界面：待转换列表 + 开始转换。
@@ -542,47 +543,53 @@ private fun StatusCapsule(
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
     val dark = isDarkGlass()
-    val shape = continuousShape(26.dp)
-    val shadowShape = RoundedCornerShape(26.dp)
-    val base = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
+    // 液态玻璃：真实采样并弯折列表/壁纸，边缘走和底栏同一套 RGB 色散边。
+    // 薄霜只负责两行小字的可读性（列表缩略图会从胶囊底下滚过），不抢玻璃的透光。
+    val scrim = Brush.verticalGradient(
+        if (dark) listOf(
+            Color(0xFF101116).copy(alpha = 0.38f),
+            Color(0xFF101116).copy(alpha = 0.26f)
+        ) else listOf(
+            Color.White.copy(alpha = 0.34f),
+            Color.White.copy(alpha = 0.20f)
+        )
+    )
     Box(
         modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .shadow(
-                16.dp, shadowShape, clip = false,
-                ambientColor = Color.Black.copy(alpha = if (dark) 0.42f else 0.14f),
-                spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.08f)
-            )
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        if (dark) lerp(base, Color.White, 0.04f) else base,
-                        if (dark) base else lerp(base, Color.Black, 0.04f)
-                    )
-                )
-            )
-            .border(
-                1.dp,
-                Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = if (dark) 0.24f else 0.88f),
-                        Color.White.copy(alpha = if (dark) 0.06f else 0.26f)
-                    )
-                ),
-                shadowShape
+                16.dp, RoundedCornerShape(26.dp), clip = false,
+                ambientColor = Color.Black.copy(alpha = if (dark) 0.42f else 0.16f),
+                spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.09f)
             )
     ) {
-        Box(
-            Modifier.matchParentSize().background(
-                Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = if (dark) 0.06f else 0.22f), Color.Transparent),
-                    endY = 180f
-                )
-            )
+        LiquidGlassBox(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(continuousShape(26.dp)),
+            radius = 26.dp,
+            optics = LiquidGlassOptics(
+                strength = 44.dp, chroma = 9.dp, band = 30.dp, blur = 0.8.dp,
+                edgeWidth = 1.3.dp, edgeOpacity = 1f, light = 0.55f,
+                tint = if (dark) 0.14f else 0.06f
+            ),
+            tintColor = if (dark) Color(0xFF2A2C34) else Color.White,
+            surfaceAlpha = if (dark) 0.14f else 0.08f,
+            blurRadius = 48.dp
+        ) {
+            Box(Modifier.matchParentSize().background(scrim))
+            Column(content = content)
+        }
+        // 和底栏同一种材料：同样的色散边，强度略收（面积大，太亮会脏）
+        RainbowRim(
+            Modifier
+                .matchParentSize()
+                .zIndex(5f),
+            alpha = 0.95f,
+            radius = 26.dp,
+            strength = 0.9f
         )
-        Column(content = content)
     }
 }
 

@@ -521,11 +521,22 @@ private fun BoxScope.LensOverlay(
     )
 }
 
-/** RGB 色散彩虹边：宽晕 + 细亮线 + 白边，屏幕混合只加亮不压暗。 */
+/**
+ * RGB 色散彩虹边：宽晕 + 细亮线 + 白边，屏幕混合只加亮不压暗。
+ *
+ * [radius] 为 null 时按胶囊取 `height/2`；大卡片（状态胶囊）显式传自己的圆角，
+ * 免得卡片比 52dp 高时边线跑到形状内侧。[strength] 用来整体收敛强度。
+ */
 @Composable
-private fun RainbowRim(modifier: Modifier, alpha: Float) {
+internal fun RainbowRim(
+    modifier: Modifier,
+    alpha: Float,
+    radius: Dp? = null,
+    strength: Float = 1f
+) {
     Canvas(modifier.clearAndSetSemantics {}) {
-        val radius = CornerRadius(size.height / 2f)
+        val base = radius?.toPx() ?: (size.height / 2f)
+        fun crAt(inset: Float) = CornerRadius((base - inset).coerceAtLeast(0f))
         val brush = Brush.sweepGradient(
             listOf(
                 Color(0xFFFF6B8A),
@@ -541,25 +552,25 @@ private fun RainbowRim(modifier: Modifier, alpha: Float) {
             brush = brush,
             topLeft = Offset(wide / 2f, wide / 2f),
             size = Size(size.width - wide, size.height - wide),
-            cornerRadius = CornerRadius((size.height - wide) / 2f),
+            cornerRadius = crAt(wide / 2f),
             style = Stroke(width = wide),
-            alpha = 0.12f * alpha,
+            alpha = 0.12f * alpha * strength,
             blendMode = BlendMode.Screen
         )
         val chroma = 1.2.dp.toPx()
         drawRoundRect(
-            color = Color(0xFFFF4D6D).copy(alpha = 0.20f * alpha),
+            color = Color(0xFFFF4D6D).copy(alpha = 0.20f * alpha * strength),
             topLeft = Offset(chroma, chroma),
             size = Size(size.width - chroma * 2f, size.height - chroma * 2f),
-            cornerRadius = CornerRadius((size.height - chroma * 2f) / 2f),
+            cornerRadius = crAt(chroma),
             style = Stroke(width = 1.2.dp.toPx()),
             blendMode = BlendMode.Screen
         )
         drawRoundRect(
-            color = Color(0xFF4DD2FF).copy(alpha = 0.20f * alpha),
+            color = Color(0xFF4DD2FF).copy(alpha = 0.20f * alpha * strength),
             topLeft = Offset(chroma * 1.8f, chroma * 1.8f),
             size = Size(size.width - chroma * 3.6f, size.height - chroma * 3.6f),
-            cornerRadius = CornerRadius((size.height - chroma * 3.6f) / 2f),
+            cornerRadius = crAt(chroma * 1.8f),
             style = Stroke(width = 1.2.dp.toPx()),
             blendMode = BlendMode.Screen
         )
@@ -568,16 +579,16 @@ private fun RainbowRim(modifier: Modifier, alpha: Float) {
             brush = brush,
             topLeft = Offset(line / 2f, line / 2f),
             size = Size(size.width - line, size.height - line),
-            cornerRadius = CornerRadius((size.height - line) / 2f),
+            cornerRadius = crAt(line / 2f),
             style = Stroke(width = line),
-            alpha = 0.58f * alpha,
+            alpha = 0.58f * alpha * strength,
             blendMode = BlendMode.Screen
         )
         drawRoundRect(
             color = Color.White.copy(alpha = 0.30f * alpha),
             topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
             size = Size(size.width - 2.dp.toPx(), size.height - 2.dp.toPx()),
-            cornerRadius = CornerRadius((size.height - 2.dp.toPx()) / 2f),
+            cornerRadius = crAt(1.dp.toPx()),
             style = Stroke(width = 0.8.dp.toPx())
         )
     }

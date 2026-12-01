@@ -62,6 +62,8 @@ internal fun LiquidGlassBox(
     dark: Boolean = isDarkGlass(),
     tintColor: Color? = null,
     surfaceAlpha: Float? = null,
+    /** 覆盖默认模糊半径：宽卡片压在列表上时，默认 10dp 会把文字糊成「脏」的一层 */
+    blurRadius: Dp? = null,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
     val backdrop = LocalGlassBackdrop.current
@@ -77,7 +79,7 @@ internal fun LiquidGlassBox(
                     shape = { shape },
                     effects = {
                         vibrancy()
-                        blur((if (dark) 14.dp else 10.dp).toPx())
+                        blur((blurRadius ?: if (dark) 14.dp else 10.dp).toPx())
                         lens(
                             refractionHeight = optics.band.toPx(),
                             refractionAmount = optics.strength.toPx(),
