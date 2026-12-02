@@ -215,7 +215,8 @@ fun PickerScreen(
 
     // 进入/离开相册：进入 diff+续扫，离开取消（保留进度）
     DisposableEffect(bucketId) {
-        if (bucketId != null) scanner.enter(bucketId, scannerScope)
+        if (bucketId != null) scanner.enter(
+            bucketId, scannerScope, albums.map { it.bucketId }.toSet())
         onDispose { if (bucketId != null) scanner.leave(bucketId) }
     }
 

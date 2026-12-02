@@ -154,6 +154,20 @@ internal object Mp4Util {
         }
     }
 
+    /**
+     * moov 内是否已存在指定类型的子 box（v2.9.1 结构化判定）。
+     * 此前 VivoSingle 用「前 64KB 字节里搜 ASCII "lpex"」当判据——压缩数据里
+     * 随机字节恰好构成 "lpex" 会误判「已存在」而跳过插入（相册不认实况的静默
+     * 失败）；排在 64KB 之外的既有 lpex 又会被漏判再插一个。按 box 结构查
+     * moov 子盒子：moov 在 mdat 之后也找得到，结果 100% 确定。
+     */
+    fun hasBoxInMoov(data: ByteArray, boxType: String, sourceEnd: Int = data.size): Boolean {
+        val end = sourceEnd.coerceIn(0, data.size)
+        val moov = iterateBoxes(data, 0, end).firstOrNull { it.type == "moov" } ?: return false
+        return walkInto(data, moov.offset, moov.size, moov.headerLen, setOf("moov"))
+            .any { it.type == boxType }
+    }
+
     /** 把一个顶层自定义 box 追加为 moov 的最后一个子 box，并修复 stco/co64 偏移。
      *  [sourceEnd] 是有效视频段长度（尾部 uuid 之前）：直接按该范围构造结果，
      *  无需先 copyOfRange 剥尾再插入，省一份整段视频副本。 */
@@ -162,8 +176,7 @@ internal object Mp4Util {
         boxType: String,
         payload: ByteArray,
         sourceEnd: Int = data.size
-    ): ByteArray {
-        val end = sourceEnd.coerceIn(0, data.size)
+    ): ByteArray {        val end = sourceEnd.coerceIn(0, data.size)
         val boxes = iterateBoxes(data, 0, end).toList()
         val moov = boxes.firstOrNull { it.type == "moov" }
             ?: throw Mp4Exception("MP4 缺少 moov box")

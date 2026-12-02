@@ -5,6 +5,7 @@ import com.vliveconvert.app.core.FooterUtil
 import com.vliveconvert.app.core.Mp4Util
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -86,5 +87,38 @@ class Mp4UtilSourceEndTest {
         val body = stco.offset + 8
         assertEquals(1_000_000L + delta, BinaryUtils.readU32BE(result, body + 8))
         assertEquals(2_000_000L + delta, BinaryUtils.readU32BE(result, body + 12))
+    }
+
+    @Test
+    fun randomLpexBytesInMdatAreNotTreatedAsExistingBox() {
+        // 压缩数据里随机字节恰好构成 ASCII "lpex"：不得误判「已存在」而跳过插入
+        val mdatPayload = ByteArray(4096).also {
+            it[100] = 0x6C; it[101] = 0x70; it[102] = 0x65; it[103] = 0x78
+        }
+        val video = box("ftyp", ByteArray(4)) + box("mdat", mdatPayload) +
+            box("moov", ByteArray(16))
+        assertFalse("mdat 载荷里的随机 'lpex' 字节不是 box", Mp4Util.hasBoxInMoov(video, "lpex"))
+    }
+
+    @Test
+    fun realLpexChildBoxInMoovIsDetected() {
+        val video = box("ftyp", ByteArray(4)) + box("moov", box("lpex", ByteArray(8))) +
+            box("mdat", ByteArray(32))
+        assertTrue(Mp4Util.hasBoxInMoov(video, "lpex"))
+    }
+
+    @Test
+    fun lpexInsideMoovAfterLargeMdatIsDetected() {
+        // 旧启发式只搜前 64KB：moov（内含 lpex）排在 mdat 之后时漏判 → 再插一个重复盒。
+        // 结构化判定按 box 遍历，与位置无关。
+        val video = box("ftyp", ByteArray(4)) + box("mdat", ByteArray(128 * 1024)) +
+            box("moov", box("lpex", ByteArray(8)))
+        assertTrue(Mp4Util.hasBoxInMoov(video, "lpex"))
+    }
+
+    @Test
+    fun missingMoovYieldsFalse() {
+        val video = box("ftyp", ByteArray(4)) + box("mdat", ByteArray(32))
+        assertFalse(Mp4Util.hasBoxInMoov(video, "lpex"))
     }
 }

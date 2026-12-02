@@ -39,15 +39,18 @@ class LocationRepairService : Service() {
             finishRepair(aborted = true)
             return START_NOT_STICKY
         }
-        val uris = intent?.getStringArrayListExtra(EXTRA_URIS).orEmpty()
-        val names = intent?.getStringArrayListExtra(EXTRA_NAMES).orEmpty()
-        if (uris.isEmpty() || ConvertCenter.isLocationRepairing) {
+        // 目标落盘传递（v2.9.1 性能批次）：数千 URI 一次性塞进 Intent 超过
+        // Binder 事务上限（TransactionTooLargeException）——改由 start() 先写
+        // filesDir，Intent 只带一个键，服务按键读回。
+        val keys = intent?.getStringExtra(EXTRA_KEYS).orEmpty()
+        val rows = if (keys.isBlank()) emptyList() else LocationDisplayRepair.loadRepairTargets(applicationContext, keys)
+        if (rows.isEmpty() || ConvertCenter.isLocationRepairing) {
             stopSelf()
             return START_NOT_STICKY
         }
         try {
             startForeground(
-                NOTIF_ID, buildNotification(0, uris.size, indeterminate = true))
+                NOTIF_ID, buildNotification(0, rows.size, indeterminate = true))
         } catch (e: Exception) {
             ConvertCenter.repairResult = "重建服务无法启动（${e.javaClass.simpleName}），请重试"
             stopSelf()
@@ -55,20 +58,15 @@ class LocationRepairService : Service() {
         }
         ConvertCenter.isLocationRepairing = true
         ConvertCenter.repairResult = null
-        ConvertCenter.repairProgress = 0 to uris.size
+        ConvertCenter.repairProgress = 0 to rows.size
         ConvertCenter.repairCurrent = null
         scope.launch {
-            runRepair(uris, names)
+            runRepair(rows)
         }
         return START_NOT_STICKY
     }
 
-    private suspend fun runRepair(uris: List<String>, names: List<String>) {
-        val rows = uris.mapIndexed { i, u ->
-            LocationDisplayRepair.RepairTarget(
-                uri = Uri.parse(u),
-                name = names.getOrNull(i) ?: "IMG_$i.jpg")
-        }
+    private suspend fun runRepair(rows: List<LocationDisplayRepair.RepairTarget>) {
         val processed = LocationDisplayRepair.loadProcessed(applicationContext)
         val stats = LocationDisplayRepair.rebuildSelected(
             applicationContext, rows, processed,
@@ -86,6 +84,7 @@ class LocationRepairService : Service() {
 
     /** 收尾：状态复位 + 结果摘要（页面消费）+ 完成通知 + 停服 */
     private fun finishRepair(aborted: Boolean, stats: LocationDisplayRepair.RebuildStats? = null) {
+        LocationDisplayRepair.clearRepairTargets(applicationContext)
         val msg = when {
             aborted -> "已取消重建：已完成的照片保持已修状态，其余仍在列表里"
             stats == null -> "重建结束"
@@ -186,16 +185,17 @@ class LocationRepairService : Service() {
         private const val CHANNEL_ID = "location_repair"
         private const val NOTIF_ID = 110
         private const val NOTIF_DONE_ID = 111
-        const val EXTRA_URIS = "uris"
-        const val EXTRA_NAMES = "names"
+        const val EXTRA_KEYS = "keys"
 
         /** 主线程调用：打包选中项并拉起后台重建服务 */
         internal fun start(context: android.content.Context, rows: List<LocationDisplayRepair.RepairTarget>): Boolean {
             if (rows.isEmpty() || ConvertCenter.isLocationRepairing) return false
+            // 目标先落盘（JSONL，损坏行跳过），Intent 只带一个键——数千 URI 的
+            // ArrayList 一次性进 Binder 会撞 TransactionTooLargeException
+            val keys = LocationDisplayRepair.saveRepairTargets(context, rows)
             val intent = Intent(context, LocationRepairService::class.java)
                 .setAction(ACTION_START)
-                .putStringArrayListExtra(EXTRA_URIS, ArrayList(rows.map { it.uri.toString() }))
-                .putStringArrayListExtra(EXTRA_NAMES, ArrayList(rows.map { it.name }))
+                .putExtra(EXTRA_KEYS, keys)
             return try {
                 context.startForegroundService(intent)
                 true

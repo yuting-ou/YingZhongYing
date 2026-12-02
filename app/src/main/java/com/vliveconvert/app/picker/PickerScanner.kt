@@ -113,8 +113,10 @@ class PickerScanner(
      * 进入相册：
      * - 已扫完（completed）→ 直接展示已有结果，不再扫描
      * - 从未扫过 / 上次中断 → 清空旧进度，从头全量扫描
+     *
+     * @param keepBucketIds 当前相册全集（v2.9.1）：落缓存时顺带裁掉已删相册的陈旧条目
      */
-    fun enter(bucketId: Long, scope: CoroutineScope) {
+    fun enter(bucketId: Long, scope: CoroutineScope, keepBucketIds: Set<Long>? = null) {
         activeBucket = bucketId
         val st = stateOf(bucketId)
         if (st.completed) return
@@ -147,7 +149,9 @@ class PickerScanner(
                     // 落盘本次判定（Main 取快照 → IO 写；失败静默）
                     cache?.let { c ->
                         val snapshot = withContext(Dispatchers.Main) { st.results.toList() }
-                        withContext(Dispatchers.IO) { c.save(bucketId, snapshot) }
+                        withContext(Dispatchers.IO) {
+                            c.save(bucketId, snapshot, keepBucketIds)
+                        }
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {

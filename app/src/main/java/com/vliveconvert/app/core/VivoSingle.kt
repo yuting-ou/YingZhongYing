@@ -37,11 +37,11 @@ internal object VivoSingle {
 
         // ── 2. 插入 lpex (LivePhotoExtension) box 到 moov ──
         // 实测「可被 vivo 相册识别」的输出视频流里带 lpex box；缺 lpex → 不被识别。
+        // 存在性判定按 box 结构查 moov 子盒子（v2.9.1）：此前在前 64KB 字节里搜
+        // ASCII "lpex"——压缩数据里的随机字节恰好构成 "lpex" 会误判「已存在」而
+        // 跳过插入（相册不认实况的静默失败），既有 lpex 排在 64KB 之外又会被漏判。
         if (videoSize >= 8) {
-            val searchEnd = minOf(65536, videoSize)
-            val lpexMarker = byteArrayOf(0x6C, 0x70, 0x65, 0x78) // "lpex"
-            val lpexIndex = BinaryUtils.indexOf(video, lpexMarker)
-            if (lpexIndex < 0 || lpexIndex >= searchEnd) {
+            if (!Mp4Util.hasBoxInMoov(video, "lpex", sourceEnd = videoSize)) {
                 try {
                     video = Mp4Util.insertBoxIntoMoov(video, "lpex", buildLpexPayload(asset), sourceEnd = videoSize)
                     videoSize = video.size

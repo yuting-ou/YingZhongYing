@@ -36,10 +36,23 @@ class ScanCache(private val context: Context) {
         return out
     }
 
-    fun save(bucketId: Long, accepted: List<MediaItem>) {
+    /**
+     * @param keepBucketIds 当前相册全集（v2.9.1 性能批次）：非空时顺带裁掉
+     *        已不存在相册的陈旧缓存——此前只增不减，别的相册的过期条目永久留在
+     *        文件里。传 null 表示不做裁剪（兼容旧调用点）。
+     */
+    fun save(
+        bucketId: Long,
+        accepted: List<MediaItem>,
+        keepBucketIds: Set<Long>? = null
+    ) {
         synchronized(lock) {
             try {
                 val all = readAll()
+                if (keepBucketIds != null) {
+                    val keep = keepBucketIds.map { it.toString() }.toSet()
+                    all.keys.removeAll { it !in keep }
+                }
                 val arr = JSONArray()
                 accepted.take(12000).forEach { m ->
                     arr.put(

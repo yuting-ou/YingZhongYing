@@ -57,6 +57,27 @@ class ScanCacheTest {
     }
 
     @Test
+    fun savePrunesBucketsNotInKeepSet() {
+        val cache = ScanCache(context)
+        cache.save(7L, listOf(item(1, "IMG_A.jpg")))
+        cache.save(8L, listOf(item(2, "IMG_B.jpg")))
+        // 相册 8 已不存在：保存相册 7 时传入当前全集 {7}，相册 8 的陈旧缓存被裁掉
+        cache.save(7L, listOf(item(1, "IMG_A.jpg")), keepBucketIds = setOf(7L))
+        assertEquals(1, ScanCache(context).load(7L).size)
+        assertTrue("已删相册的缓存不得残留", ScanCache(context).load(8L).isEmpty())
+    }
+
+    @Test
+    fun saveWithoutKeepSetKeepsOtherBuckets() {
+        val cache = ScanCache(context)
+        cache.save(7L, listOf(item(1, "IMG_A.jpg")))
+        cache.save(8L, listOf(item(2, "IMG_B.jpg")))
+        // 不传 keepBucketIds（旧行为）：其它相册缓存保留
+        cache.save(7L, listOf(item(1, "IMG_A.jpg")))
+        assertEquals(1, ScanCache(context).load(8L).size)
+    }
+
+    @Test
     fun corruptCacheYieldsEmpty() {
         java.io.File(context.filesDir, "picker_cache.json").writeText("{ broken ]")
         assertTrue(ScanCache(context).load(7L).isEmpty())

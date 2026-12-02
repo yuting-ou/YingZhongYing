@@ -576,14 +576,13 @@ class ConvertService : Service() {
 
     /** 收集待删除原图 URI：jpg 用媒体 URI；伴生 mp4 按 DATA 路径回查视频集合 */
     private fun collectOriginalUris(ci: ConvertItem) {
-        try { ConvertCenter.pendingTrashUris.add(ci.item.uri) } catch (_: Exception) {}
         // 复用 VivoDual 的伴生视频解析（含大小写兼容），避免两处逻辑分叉：
         // 原先这里独立硬拼 ".mp4"，与识别链路的规则不一致
         val mp4Path = VivoDual.siblingMp4(ci.item.path) ?: return
         val mp4 = File(mp4Path)
-        if (mp4.length() > 8L) {
-            resolveVideoUriByPath(mp4Path)?.let { ConvertCenter.pendingTrashUris.add(it) }
-        }
+        val mp4Uri = if (mp4.length() > 8L) resolveVideoUriByPath(mp4Path) else null
+        // 成对入列（同一锁块）：并发任务交错时 jpg/mp4 仍相邻，分批保持成对语义
+        ConvertCenter.addPendingTrashPair(ci.item.uri, mp4Uri)
     }
 
     /** 按 DATA 绝对路径在视频媒体库查 URI */
@@ -704,6 +703,20 @@ class ConvertService : Service() {
             var moved = 0
             var finished = 0
             var checkpointFailed = false
+            // 落盘按批（v2.9.1 性能批次）：此前每项写两份文件（队列 + 待办清单），
+            // 大批量收尾 IO 集中；改为一整批一次快照 + 一次待办清单写。
+            // 崩溃窗口内的项仍留在 pendingOperations，恢复后幂等重跑（moveUriToCamera
+            // 对已移入的文件按当前 RELATIVE_PATH 判定成功），不丢数据、不重复搬运。
+            val checkpointQueue = mutableListOf<String>()
+            suspend fun checkpointBatch() {
+                if (checkpointQueue.isEmpty()) return
+                val keys = checkpointQueue.toList()
+                checkpointQueue.clear()
+                val snap = withContext(Dispatchers.Main) { ConvertCenter.itemsSnapshot() }
+                if (!ConvertCenter.persistQueueAndCheckpointFinalizeBatch(this, keys, snap)) {
+                    checkpointFailed = true
+                }
+            }
             for (e in entries) {
                 val okMove = MediaExport.moveUriToCamera(
                     this, e.uri, e.originalName, allowCopyFallback = false)
@@ -716,7 +729,7 @@ class ConvertService : Service() {
                     }
                     notifyFinalize(finished, entries.size)
                 }
-                val snapshot = withContext(Dispatchers.Main) {
+                withContext(Dispatchers.Main) {
                     val idx = ConvertCenter.items.indexOfFirst { it.item.key == e.itemKey }
                     if (idx >= 0) {
                         val ci = ConvertCenter.items[idx]
@@ -725,12 +738,11 @@ class ConvertService : Service() {
                                      else "完成：原名移入失败，文件保留在输出目录"
                         )
                     }
-                    ConvertCenter.itemsSnapshot()
                 }
-                if (!ConvertCenter.persistQueueAndCheckpointFinalize(this, e.itemKey, snapshot)) {
-                    checkpointFailed = true
-                }
+                checkpointQueue.add(e.itemKey)
+                if (checkpointQueue.size >= FINALIZE_CHECKPOINT_EVERY) checkpointBatch()
             }
+            checkpointBatch()
             if (!checkpointFailed) ConvertCenter.clearPendingOperations(applicationContext)
             if (checkpointFailed) {
                 withContext(Dispatchers.Main) {
@@ -874,6 +886,8 @@ class ConvertService : Service() {
         private const val NOTIF_DONE_ID = 101
         /** 收尾（移入相机相册）在总进度条里的起点：转换占 0~0.9，收尾占 0.9~1.0 */
         const val FINALIZE_PROGRESS_START = 0.9f
+        /** 收尾落盘间隔（v2.9.1 性能批次）：每 N 项搬完落一次盘，崩溃窗口 ≤ N 项 */
+        private const val FINALIZE_CHECKPOINT_EVERY = 20
     }
 }
 

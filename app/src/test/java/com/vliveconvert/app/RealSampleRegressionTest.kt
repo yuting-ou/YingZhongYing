@@ -17,18 +17,36 @@ import java.nio.file.Files
 
 /**
  * 真机样本回归测试（vivo X200 系列传输样本）。
- * 样本缺失时自动跳过，不影响其他环境。
+ *
  * 样本目录：系统属性 `vlc.sample.dir` 可配置（默认原作者机器上的路径）——
  * 把脱敏样本放到任意机器后加 `-Dvlc.sample.dir=/path/to/samples` 即可让
- * byteCompletenessAudit 真正跑起来；本机无样本时跳过属于**环境限制，不是产品缺陷**。
- * 样本目录（默认）：C:/Users/brova/Downloads/vivo办公套件/
+ * byteCompletenessAudit 真正跑起来；本机无样本时自动回退到
+ * **仓库内提交的确定性合成样本**（app/src/test/resources/vivo-samples，
+ * 由 tools/make_location_fixtures.py 生成：真实像素 JPEG + 真字节 EXIF/XMP
+ * + vivo streamdata/footer + 伴生 MP4）——CI 与任何没放真样本的环境都跑
+ * 同等强度的真结构回归（识别/转换/字节完整性全链路）。跳过属于**环境限制，
+ * 不是产品缺陷**；回退样本缺失时（如资源打包异常）才跳过。
+ * 真样本目录（默认）：C:/Users/brova/Downloads/vivo办公套件/
  * - IMG_20260831_134354 普通实况（曾可识别）
  * - IMG_20260831_134432 人像实况（footer tail 55B，曾不被识别）
+ * 回退样本：IMG_9101 普通（EXIF GPS 完整）、IMG_9102「GPS 段非空但不可解析」
+ * ——正是 v2.7.0 零星丢位置的根因形态。
  */
 class RealSampleRegressionTest {
 
-    private val sampleDir = System.getProperty("vlc.sample.dir")
-        ?: "C:/Users/brova/Downloads/vivo办公套件"
+    private val configuredDir = File(System.getProperty("vlc.sample.dir")
+        ?: "C:/Users/brova/Downloads/vivo办公套件")
+
+    /** 回退样本目录（类路径资源所在目录；CI 上真样本不存在时跑同等强度回归） */
+    private val resourceDir = try {
+        File(Thread.currentThread().contextClassLoader
+            .getResource("vivo-samples/IMG_9101.jpg")!!.toURI().path).parentFile
+    } catch (e: Exception) {
+        configuredDir
+    }
+
+    private fun sampleDirFor(stem: String) =
+        if (stem.startsWith("IMG_910")) resourceDir else configuredDir
 
     private fun log(level: String, msg: String, tag: String) {
         println("[$level][$tag] $msg")
@@ -44,7 +62,10 @@ class RealSampleRegressionTest {
         return n
     }
 
-    private fun convertAndVerify(stem: String, expectedImageTime: Long, expectPortrait: Boolean = false) {
+    private fun convertAndVerify(
+        stem: String, expectedImageTime: Long, expectPortrait: Boolean = false
+    ) {
+        val sampleDir = sampleDirFor(stem)
         val jpg = File("$sampleDir/$stem.jpg")
         val mp4 = File("$sampleDir/$stem.mp4")
         assumeTrue("样本缺失，跳过", jpg.exists() && mp4.exists())
@@ -96,6 +117,14 @@ class RealSampleRegressionTest {
     @Test
     fun portraitLiveSample() = convertAndVerify("IMG_20260831_134432", 31L, expectPortrait = true)
 
+    /** 回退样本（CI）：EXIF GPS 完整的普通实况——真机样本缺失时同等强度回归 */
+    @Test
+    fun syntheticNormalLiveSample() = convertAndVerify("IMG_9101", 1700000011L)
+
+    /** 回退样本（CI）：「GPS 段非空但不可解析」形态——正是 v2.7.0 零星丢位置根因 */
+    @Test
+    fun syntheticJunkGpsLiveSample() = convertAndVerify("IMG_9102", 1700000022L)
+
     /**
      * 字节完整性审计：逐区域核对「源双文件 → 输出单文件」没有任何数据被漏掉。
      * 1) 区域存在性：主图（XMP 前/后段）、增益图、streamdata、视频流切片均能在输出中找到
@@ -105,13 +134,24 @@ class RealSampleRegressionTest {
      */
     @Test
     fun byteCompletenessAudit() {
-        for ((stem, expectPortrait) in listOf(
+        // 先过滤出「文件存在」的样本再审计：assumeTrue 在循环内会中止整个
+        // 方法——真样本缺失时若不过滤，审计会在第一个缺失样本处整体跳过，
+        // 回退样本永远轮不到（CI 上真样本不存在 → 审计永远请假）
+        val candidates = listOf(
             "IMG_20260831_134354" to false,
-            "IMG_20260831_134432" to true
-        )) {
+            "IMG_20260831_134432" to true,
+            // 回退样本（真结构合成，CI 上真机样本缺失时也跑同等强度审计）
+            "IMG_9101" to false,
+            "IMG_9102" to false
+        ).filter { (stem, _) ->
+            val d = sampleDirFor(stem)
+            File("$d/$stem.jpg").exists() && File("$d/$stem.mp4").exists()
+        }
+        assumeTrue("样本缺失，跳过", candidates.isNotEmpty())
+        for ((stem, expectPortrait) in candidates) {
+            val sampleDir = sampleDirFor(stem)
             val jpg = File("$sampleDir/$stem.jpg")
             val mp4 = File("$sampleDir/$stem.mp4")
-            assumeTrue("样本缺失，跳过", jpg.exists() && mp4.exists())
 
             // ── 源区域划分（与 VivoDual.read 相同逻辑）──
             val src = jpg.readBytes()
@@ -132,10 +172,7 @@ class RealSampleRegressionTest {
             // ── 2) 视频段预期结果（write 会对无 lpex 的源插入 lpex box，moov 尺寸字段随之变化）──
             val asset = VivoDual.read(jpg.absolutePath, ::log)
             val expectedVideo = try {
-                val searchEnd = minOf(65536, video.size)
-                if (video.size >= 8 &&
-                    BinaryUtils.indexOf(video.copyOfRange(0, searchEnd), "lpex".toByteArray()) < 0
-                ) {
+                if (video.size >= 8 && !Mp4Util.hasBoxInMoov(video, "lpex")) {
                     Mp4Util.insertBoxIntoMoov(video, "lpex", VivoSingle.buildLpexPayload(asset))
                 } else {
                     video

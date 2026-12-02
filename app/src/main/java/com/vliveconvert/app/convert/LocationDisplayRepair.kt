@@ -54,6 +54,9 @@ internal object LocationDisplayRepair {
     /** 进度持久化文件名：每行一个「已处理」的显示名（含非产物，避免每批重嗅探） */
     private const val PROGRESS_FILE = "location_rebuild_done.txt"
 
+    /** 修复目标落盘文件名（v2.9.1：服务启动参数只带键，目标走文件） */
+    private const val TARGETS_FILE = "location_repair_targets.json"
+
     data class RebuildStats(
         /** 本轮扫描到的图片数 */
         val scanned: Int,
@@ -91,6 +94,56 @@ internal object LocationDisplayRepair {
 
     fun clearProcessed(context: Context) {
         try { File(context.filesDir, PROGRESS_FILE).delete() } catch (_: Exception) {}
+    }
+
+    /**
+     * 修复目标落盘（v2.9.1 性能批次）：数千 URI 一次性进 Intent 会撞 Binder 事务
+     * 体积上限（TransactionTooLargeException）——服务启动参数改成一个键，目标本身
+     * 写 JSONL 到 filesDir，逐行解析、损坏行跳过（崩溃残留最多丢最后一条）。
+     * @return 传给服务的键（文件名）
+     */
+    fun saveRepairTargets(context: Context, rows: List<RepairTarget>): String {
+        val f = File(context.filesDir, TARGETS_FILE)
+        try {
+            val sb = StringBuilder()
+            for (r in rows) {
+                sb.append("{\"uri\":\"").append(r.uri.toString())
+                    .append("\",\"name\":\"").append(r.name.replace("\"", ""))
+                    .append("\"}\n")
+            }
+            val tmp = File(context.filesDir, "$TARGETS_FILE.tmp")
+            tmp.writeText(sb.toString())
+            if (!tmp.renameTo(f)) f.writeText(sb.toString())
+        } catch (_: Exception) {}
+        return TARGETS_FILE
+    }
+
+    /** 按键读回修复目标；文件缺失/损坏返回空表 */
+    fun loadRepairTargets(context: Context, key: String): List<RepairTarget> {
+        if (key.isBlank()) return emptyList()
+        val f = File(context.filesDir, key)
+        if (!f.exists()) return emptyList()
+        return try {
+            f.readLines(Charsets.UTF_8).mapNotNull { raw ->
+                val line = raw.trim()
+                if (line.isEmpty()) return@mapNotNull null
+                try {
+                    val o = org.json.JSONObject(line)
+                    val uri = o.optString("uri")
+                    val name = o.optString("name")
+                    if (uri.isBlank() || name.isBlank()) null
+                    else RepairTarget(uri = Uri.parse(uri), name = name)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun clearRepairTargets(context: Context) {
+        try { File(context.filesDir, TARGETS_FILE).delete() } catch (_: Exception) {}
     }
 
     /** 体检结果行：产物 + 全部信号 + 判定矩阵输出（含人可读的判定依据） */

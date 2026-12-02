@@ -78,6 +78,20 @@ object ConvertCenter {
         Collections.synchronizedList(mutableListOf<Uri>())
 
     /**
+     * 待删除原图成对入列（v2.9.1）：jpg 与伴生 mp4 在**同一锁块**内成对追加——
+     * 并发转换任务交错入列时「相邻成对」由结构保证，不再依赖调度运气。此前
+     * 两次 add 各加一次锁，任务交错会把夫妻拆进不同批次，中途取消批次会留下
+     * 「图已恢复、视频仍在回收站」的半对实况。分批（chunkTrashBatches）据此
+     * 保持成对语义。
+     */
+    fun addPendingTrashPair(jpg: Uri, mp4: Uri?) {
+        synchronized(pendingTrashUris) {
+            try { pendingTrashUris.add(jpg) } catch (_: Exception) {}
+            if (mp4 != null) try { pendingTrashUris.add(mp4) } catch (_: Exception) {}
+        }
+    }
+
+    /**
      * 待确认删除的原图数（pendingTrashUris 快照）。
      * 独立成 Compose 状态：批次结束、用户仍停留前台时（onStart 不会再次触发），
      * Activity 通过观察此值变化拉起回收站确认弹窗。
@@ -190,6 +204,32 @@ object ConvertCenter {
     ): Boolean {
         if (!persistQueue(context, snapshot)) return false
         return checkpointPendingFinalize(context, itemKey)
+    }
+
+    /**
+     * 批量版（v2.9.1 性能批次）：收尾落地逐项搬完才整批落盘一次——
+     * 队列快照 + 待办清单各写一次，而不是每项两次文件写。
+     * 崩溃窗口 = 最后一个 checkpoint 之前的若干项：它们仍留在 pendingOperations 里，
+     * 恢复后重跑 finalize 时 moveUriToCamera 对已移入的文件是幂等成功（按当前
+     * RELATIVE_PATH 判定），不会重复搬运、不会丢数据。
+     */
+    internal fun persistQueueAndCheckpointFinalizeBatch(
+        context: Context,
+        itemKeys: List<String>,
+        snapshot: List<ConvertItem>
+    ): Boolean {
+        if (itemKeys.isEmpty()) return persistQueue(context, snapshot)
+        if (!persistQueue(context, snapshot)) return false
+        val saved = PendingOperationsStore(context).save {
+            val current = pendingSnapshot()
+            current.copy(finalize = current.finalize.filterNot { it.itemKey in itemKeys })
+        }
+        if (saved) {
+            synchronized(pendingFinalize) {
+                pendingFinalize.removeAll { it.itemKey in itemKeys }
+            }
+        }
+        return saved
     }
 
     fun clearPendingOperations(context: Context): Boolean =
