@@ -165,7 +165,7 @@ class ToolReachabilityTest {
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
         assertTrue("点「修复破损实况」必须进入修复页", flag("showBrokenRepair"))
-        compose.onNodeWithText("拍摄时连拍或立刻息屏", substring = true).assertExists()
+        compose.onNodeWithText("拍摄被中断时 vivo 来不及优化", substring = true).assertExists()
     }
 
     @Test

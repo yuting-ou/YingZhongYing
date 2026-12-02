@@ -2,28 +2,30 @@ package com.vliveconvert.app.ui
 
 import dev.chrisbanes.haze.HazeState
 import com.vliveconvert.app.ui.theme.DesignTokens
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,46 +39,62 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vliveconvert.app.convert.Converter
 import com.vliveconvert.app.convert.MediaExport
+import com.vliveconvert.app.core.BrokenVerdict
 import com.vliveconvert.app.core.PhotoTime
 import com.vliveconvert.app.core.VivoDual
 import com.vliveconvert.app.picker.MediaItem
 import com.vliveconvert.app.picker.MediaRepo
+import com.vliveconvert.app.picker.OriginalViewer
 import com.vliveconvert.app.service.BatchLog
 import com.vliveconvert.app.service.ConvertedStore
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
+/** 破损候选：可合并（MP4 moov 在位）与视频损坏（拍摄中断截断）都要进列表 */
+private data class BrokenCandidate(val item: MediaItem, val repairable: Boolean)
+
 /**
  * 修复破损实况（独立入口，议题 #2）：
  * 相机目录里「糊 JPG + 同名 MP4」（前台算法优化被中断的产物）会被扫描出来，
- * 用户手动选择后走与普通实况相同的写出管线合并成单文件实况。
+ * 用户选择后走与普通实况相同的写出管线**合并**成单文件实况。
  * 不在普通「转换照片」流程内：选择器仍要求 footer，破损对不会混进正常转换。
+ *
  * 安全语义：原文件不删除（含 mp4）；封面无法放大，仍是糊图。
+ *
+ * 判定与分类一律取自 [VivoDual.brokenVerdict]（唯一实现）：截断对（MP4 缺 moov）
+ * 不再被静默丢弃，而是以「不可合并」分组列出并说明原因——否则用户只会看到
+ * 「发现 N 对」与相册里实际张数不符。
  */
 @Composable
 fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassHazeState()) {
     val context = LocalContext.current
     val resolver = context.contentResolver
     val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
 
     var scanning by remember { mutableStateOf(true) }
     var scanProgress by remember { mutableStateOf(0 to 0) }
-    var candidates by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var candidates by remember { mutableStateOf<List<BrokenCandidate>>(emptyList()) }
     /** 扫描失败不冒充空态：独立错误位，带重试入口 */
     var scanError by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf(setOf<String>()) }
@@ -85,6 +103,12 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
     var fixStatus by remember { mutableStateOf("") }
     var summary by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
+    /** 大图预览：候选下标（复用选择器同一套查看器，避免第二份缩放/翻页实现） */
+    var previewIndex by remember { mutableStateOf<Int?>(null) }
+
+    val repairable = remember(candidates) { candidates.filter { it.repairable } }
+    val corrupted = remember(candidates) { candidates.filter { !it.repairable } }
+    val allSelected = repairable.isNotEmpty() && selected.size == repairable.size
 
     val startScan: () -> Unit = {
         scanning = true
@@ -95,22 +119,38 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
         scanError = null
         scope.launch(Dispatchers.IO) {
             try {
-                val all = MediaRepo(context.contentResolver).queryAllImages()
-                    .filter { it.path.lowercase().contains("/dcim/camera/") }
-                val accepted = mutableListOf<MediaItem>()
+                val repo = MediaRepo(context.contentResolver)
+                // 先按「相机目录 + 有伴生视频」预筛，再逐对判定：逐张 stat 在 FUSE 上
+                // 太贵（2300 张要 40s+），而判定结论仍由 brokenVerdict 唯一给出
+                val stems = repo.queryCameraVideoStems()
+                val all = repo.queryAllImages()
+                    .filter {
+                        VivoDual.isStrictCameraDirPath(it.path) &&
+                            it.name.substringBeforeLast('.').lowercase() in stems
+                    }
+                val found = mutableListOf<BrokenCandidate>()
                 var done = 0
                 for (item in all) {
                     done++
-                    val mp4 = VivoDual.siblingMp4(item.path)
-                    if (mp4 != null && File(mp4).length() > 8L &&
-                        VivoDual.isBrokenDualFile(item.path)
-                    ) accepted.add(item)
-                    if (done % 200 == 0 || done == all.size) {
+                    when (VivoDual.brokenVerdict(item.path)) {
+                        BrokenVerdict.REPAIRABLE ->
+                            found.add(BrokenCandidate(item, repairable = true))
+                        BrokenVerdict.VIDEO_CORRUPT ->
+                            found.add(BrokenCandidate(item, repairable = false))
+                        BrokenVerdict.NOT_BROKEN -> Unit
+                    }
+                    if (done % 20 == 0 || done == all.size) {
                         val d = done
-                        withContext(Dispatchers.Main) { scanProgress = d to all.size }
+                        val total = all.size
+                        withContext(Dispatchers.Main) { scanProgress = d to total }
                     }
                 }
-                withContext(Dispatchers.Main) { candidates = accepted }
+                withContext(Dispatchers.Main) {
+                    candidates = found
+                    // 默认全选可合并项：这个工具的语义就是「把破损的都修好」，
+                    // 逐个点选只会增加摩擦；确认弹窗仍在最后兜底
+                    selected = found.filter { it.repairable }.map { it.item.path }.toSet()
+                }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) { scanError = e.message ?: "扫描相册失败" }
             } finally {
@@ -122,7 +162,7 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
     val startFix: () -> Unit = {
         fixing = true
         fixProgress = 0f
-        val targets = candidates.filter { it.path in selected }
+        val targets = candidates.filter { it.repairable && it.item.path in selected }
         scope.launch(Dispatchers.IO) {
             var ok = 0
             var fail = 0
@@ -132,7 +172,8 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                 mkdirs()
                 listFiles()?.forEach { f -> try { f.delete() } catch (_: Exception) {} }
             }
-            targets.forEachIndexed { index, item ->
+            targets.forEachIndexed { index, candidate ->
+                val item = candidate.item
                 try {
                     val result = Converter.convertToVivoSingle(
                         path = item.path, outDir = tempDir.absolutePath) { _, _, _ -> }
@@ -163,7 +204,7 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                 }
             }
             val reason = firstError?.let { "；首个失败原因：$it" } ?: ""
-            val msg = "修复成功 $ok 个，失败 $fail 个$reason；原文件未删除，可自行在相册处理。"
+            val msg = "合并成功 $ok 个，失败 $fail 个$reason；原文件未删除，可自行在相册处理。"
             if (targets.isNotEmpty()) BatchLog.appendRepair(context, ok, fail, firstOutUri)
             withContext(Dispatchers.Main) {
                 fixing = false
@@ -182,166 +223,252 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                 .glassWallpaper()
                 .glassBackdropSource(hazeState)
         ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(start = DesignTokens.ScreenHMargin, end = DesignTokens.ScreenHMargin,
-                    top = DesignTokens.TitleTop, bottom = DesignTokens.TitleBottom),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (fixing) {
-                // 修复中禁止返回：写入被取消会留下半截产物
-                Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.30f),
-                        modifier = Modifier.size(22.dp)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(start = DesignTokens.ScreenHMargin, end = DesignTokens.ScreenHMargin,
+                        top = DesignTokens.TitleTop, bottom = DesignTokens.TitleBottom),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (fixing) {
+                    // 合并中禁止返回：写入被取消会留下半截产物
+                    Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.30f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                } else {
+                    GlassIconButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        onClick = onBack,
+                        size = 38.dp
                     )
                 }
-            } else {
-                GlassIconButton(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "返回",
-                    onClick = onBack,
-                    size = 38.dp
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Text(
-                "修复破损实况",
-                style = TextStyle(fontSize = DesignTokens.TitleSubpage, fontWeight = FontWeight.Bold,
-                    letterSpacing = DesignTokens.TitleSubpageTracking, color = MaterialTheme.colorScheme.onBackground)
-            )
-        }
-
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = DesignTokens.ScreenHMargin)
-                .padding(bottom = 100.dp)
-        ) {
-            Spacer(Modifier.height(10.dp))
-            GlassCard(radius = DesignTokens.CardRadius, contentPadding = PaddingValues(16.dp)) {
+                Spacer(Modifier.width(12.dp))
                 Text(
-                    "拍摄时连拍或立刻息屏，vivo 来不及做算法优化，会留下「糊 JPG + 同名 MP4」。" +
-                        "修复会把 MP4 合并成单文件实况（相册可播放）；封面仍是糊图，分辨率无法放大；" +
-                        "原文件不会删除。",
-                    style = TextStyle(fontSize = 13.sp, lineHeight = 20.sp),
-                    color = MaterialTheme.colorScheme.onSurface
+                    "修复破损实况",
+                    style = TextStyle(fontSize = DesignTokens.TitleSubpage,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = DesignTokens.TitleSubpageTracking,
+                        color = MaterialTheme.colorScheme.onBackground),
+                    modifier = Modifier.weight(1f)
                 )
+                if (!fixing) {
+                    // 重新扫描回到顶栏：底部只留一个主动作（合并），两个同权按钮会抢层级
+                    GlassIconButton(
+                        icon = Icons.Filled.Refresh,
+                        contentDescription = "重新扫描",
+                        onClick = { if (!scanning) startScan() },
+                        size = 38.dp,
+                        tint = if (scanning) MaterialTheme.colorScheme.onSurfaceVariant
+                            .copy(alpha = 0.35f)
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    when {
-                        scanning -> "扫描中 ${scanProgress.first}/${scanProgress.second}"
-                        scanError != null -> "扫描失败"
-                        fixing -> "修复中…"
-                        else -> "发现 ${candidates.size} 对破损实况"
-                    },
-                    style = glassSubtitleStyle(), modifier = Modifier.weight(1f)
-                )
-            }
-            if (scanning) {
-                Spacer(Modifier.height(6.dp))
-                GlassIndeterminateBar(Modifier.height(3.dp))
-            }
-            if (fixing) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    fixStatus,
-                    style = TextStyle(fontSize = 12.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-                Spacer(Modifier.height(4.dp))
-                GlassProgressBar(progress = fixProgress, height = 5.dp, active = true)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "修复中，请勿离开本页；完成后会自动提示。",
-                    style = TextStyle(fontSize = 11.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-            if (!scanning && scanError != null) {
-                GlassCard(radius = 24.dp, contentPadding = PaddingValues(16.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = DesignTokens.ScreenHMargin)
+            ) {
+                Spacer(Modifier.height(10.dp))
+                GlassCard(radius = DesignTokens.CardRadius,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
                     Text(
-                        "扫描相册失败：$scanError。\n\n请点底部「重新扫描」重试；若反复失败，" +
-                            "请检查存储权限是否完整（设置 → 应用权限）。",
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                                append("糊 JPG + 同名 MP4")
+                            }
+                            append("：拍摄被中断时 vivo 来不及优化就留下了它。" +
+                                "合并后可播放；封面仍是糊图，原文件保留。")
+                        },
                         style = TextStyle(fontSize = 13.sp, lineHeight = 20.sp),
-                        color = MaterialTheme.colorScheme.error
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
-            } else if (!scanning && candidates.isEmpty()) {
-                GlassCard(radius = 24.dp, contentPadding = PaddingValues(16.dp)) {
+
+                Spacer(Modifier.height(12.dp))
+                // ── 工具行：计数（左） + 已选/全选（右），与找回位置同一节奏 ──
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 32.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        "没有发现破损实况。\n\n只有「糊 JPG + 同名 MP4」的成对文件会出现在这里；" +
-                            "如果 MP4 缺失或被截断，无法修复。",
-                        style = TextStyle(fontSize = 13.sp, lineHeight = 20.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        when {
+                            scanning -> "扫描中 ${scanProgress.first}/${scanProgress.second}"
+                            scanError != null -> "扫描失败"
+                            fixing -> "合并中…"
+                            candidates.isEmpty() -> "未发现破损实况"
+                            else -> buildString {
+                                append("可合并 ${repairable.size}")
+                                if (corrupted.isNotEmpty()) append(" · 视频损坏 ${corrupted.size}")
+                            }
+                        },
+                        style = glassSubtitleStyle(), modifier = Modifier.weight(1f)
                     )
+                    if (!scanning && !fixing && repairable.isNotEmpty()) {
+                        Text(
+                            "已选 ${selected.size} 张",
+                            fontSize = DesignTokens.ToolRowText,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        InlineTextButton(
+                            text = if (allSelected) "取消全选" else "全选",
+                            contentColor = MaterialTheme.colorScheme.primary,
+                            style = TextStyle(fontSize = DesignTokens.ToolRowText),
+                            // 本行已在外层 Column 的 16dp 页边距内，而文字按钮的墨迹
+                            // 比触控框再缩进 10dp；向右偏移 10dp 才能与卡片右缘的
+                            // 16dp 基线对齐（触控框探出到 6dp，与主界面工具行一致）
+                            modifier = Modifier.offset(x = 10.dp),
+                            onClick = {
+                                selected = if (allSelected) emptySet()
+                                else repairable.map { it.item.path }.toSet()
+                            }
+                        )
+                    }
                 }
-            } else {
-                GlassCard(radius = 24.dp, contentPadding = PaddingValues(vertical = 6.dp)) {
-                    candidates.forEach { item ->
-                        val checked = item.path in selected
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .toggleable(value = checked, role = Role.Checkbox,
-                                    onValueChange = {
-                                        selected = if (checked) selected - item.path
-                                        else selected + item.path
-                                    })
-                                .semantics { contentDescription = "选择 ${item.name}" }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                Modifier
-                                    .size(width = 46.dp, height = 46.dp)
-                                    .clip(continuousShape(12.dp))
+
+                GlassCard(
+                    radius = DesignTokens.CardRadius,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp)
+                        // 内容不足时卡片只包住内容：3 条记录不该在玻璃里拖出一大块空面板。
+                        // 按「行 62dp + 分组头 64dp」估算上限（行文字都限单行，高度稳定），
+                        // 多留 24dp 余量给大字号下会换行的分组副标题。空态/加载态不设上限，
+                        // 由各自内容决定高度
+                        .then(
+                            if (candidates.isEmpty()) Modifier
+                            else Modifier.heightIn(max = run {
+                                var h = 12.dp
+                                if (repairable.isNotEmpty())
+                                    h += 64.dp + 62.dp * repairable.size.toFloat()
+                                if (corrupted.isNotEmpty())
+                                    h += 64.dp + 62.dp * corrupted.size.toFloat()
+                                h + 24.dp
+                            })
+                        )
+                        .weight(1f, fill = false)
+                ) {
+                    val state = when {
+                        scanning -> BrokenContentState.Loading
+                        scanError != null -> BrokenContentState.Error
+                        candidates.isEmpty() -> BrokenContentState.Empty
+                        else -> BrokenContentState.Content
+                    }
+                    StateCrossfade(
+                        targetState = state,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "brokenContent"
+                    ) { current ->
+                        when (current) {
+                            BrokenContentState.Loading -> Box(
+                                Modifier.fillMaxWidth()
+                                    .heightIn(min = 200.dp)
+                                    .padding(vertical = 24.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                MediaThumbnail(item.uri, resolver, Modifier.fillMaxSize())
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    GlassLoadingSkeleton(Modifier.width(180.dp))
+                                    Spacer(Modifier.height(14.dp))
+                                    Text(
+                                        "正在检查相机目录 ${scanProgress.first}/${scanProgress.second}",
+                                        style = TextStyle(fontSize = 12.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    item.name,
-                                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    "JPG ${formatFileSize(item.size)} · MP4 ${
-                                        formatFileSize(VivoDual.siblingMp4(item.path)
-                                            ?.let { File(it).length() } ?: 0L)}",
-                                    style = TextStyle(fontSize = 11.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            CircleTriCheckbox(
-                                state = if (checked) androidx.compose.ui.state.ToggleableState.On
-                                else androidx.compose.ui.state.ToggleableState.Off,
-                                onClick = null
+                            BrokenContentState.Error -> GlassEmptyErrorState(
+                                title = "扫描相册失败",
+                                description = scanError.orEmpty(),
+                                modifier = Modifier.fillMaxWidth(),
+                                error = true,
+                                actionLabel = "重试",
+                                onAction = { startScan() }
                             )
+                            BrokenContentState.Empty -> GlassEmptyErrorState(
+                                title = "没有发现破损实况",
+                                description = "只有「糊 JPG + 同名 MP4」的成对文件会出现在这里；" +
+                                    "MP4 缺失或被截断时不列为可合并项。",
+                                modifier = Modifier.fillMaxWidth(),
+                                actionLabel = "重新扫描",
+                                onAction = { if (!scanning) startScan() }
+                            )
+                            BrokenContentState.Content -> LazyColumn(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(
+                                    top = 6.dp, bottom = 116.dp)
+                            ) {
+                                if (repairable.isNotEmpty()) {
+                                    item(key = "hdr_repairable") {
+                                        BrokenGroupHeader(
+                                            title = "可合并（${repairable.size}）",
+                                            subtitle = "合并成单文件实况，相册可播放",
+                                            keys = repairable.map { it.item.path }.toSet(),
+                                            selected = selected,
+                                            onToggleGroup = { keys, select ->
+                                                selected = if (select) selected + keys
+                                                else selected - keys
+                                            }
+                                        )
+                                    }
+                                    itemsIndexed(repairable, key = { _, c -> c.item.path }) { i, candidate ->
+                                        BrokenRow(
+                                            candidate = candidate,
+                                            checked = candidate.item.path in selected,
+                                            busy = fixing,
+                                            showDivider = i != repairable.lastIndex,
+                                            onPreview = { previewIndex = i },
+                                            onToggle = {
+                                                haptics.performHapticFeedback(
+                                                    HapticFeedbackType.LongPress)
+                                                val key = candidate.item.path
+                                                selected = if (key in selected) selected - key
+                                                else selected + key
+                                            }
+                                        )
+                                    }
+                                }
+                                if (corrupted.isNotEmpty()) {
+                                    item(key = "hdr_corrupt") {
+                                        BrokenGroupHeader(
+                                            title = "不可合并（${corrupted.size}）",
+                                            subtitle = "MP4 缺少索引（拍摄中断截断），视频无法播放，" +
+                                                "不做半成品转换",
+                                            keys = emptySet(),
+                                            selected = selected,
+                                            onToggleGroup = { _, _ -> }
+                                        )
+                                    }
+                                    itemsIndexed(corrupted, key = { _, c -> c.item.path }) { i, candidate ->
+                                        BrokenRow(
+                                            candidate = candidate,
+                                            checked = false,
+                                            busy = fixing,
+                                            showDivider = i != corrupted.lastIndex,
+                                            onPreview = { previewIndex = repairable.size + i },
+                                            onToggle = {}
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        GlassDivider(startInset = 12.dp)
                     }
                 }
             }
-            Spacer(Modifier.height(24.dp))
-        }
         }
 
-        // 批量操作固定底部，但必须仍是液态玻璃：Haze 玻璃 Dock 承托两个动作
+        // 批量合并固定底部，但必须仍是液态玻璃：Haze 玻璃 Dock 承托唯一主动作
         HazeGlassCard(
             hazeState = hazeState,
             modifier = Modifier
@@ -349,34 +476,59 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .fillMaxWidth(),
-            radius = 28.dp,
+            radius = DesignTokens.DockRadius,
             contentPadding = PaddingValues(DesignTokens.DockPadding)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassOutlineButton(
-                    text = "重新扫描",
-                    color = if (!fixing) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.weight(1f),
-                    onClick = { if (!fixing) startScan() }
+            if (fixing) {
+                Text(
+                    fixStatus,
+                    style = TextStyle(fontSize = 12.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
-                GlassOutlineButton(
-                    text = "修复所选（${selected.size}）",
-                    color = if (selected.isNotEmpty() && !fixing) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.weight(1f),
-                    onClick = { if (selected.isNotEmpty() && !fixing) confirm = true }
+                Spacer(Modifier.height(8.dp))
+                GlassProgressBar(progress = fixProgress, height = 5.dp, active = true)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "合并中，请勿离开本页；完成后会自动提示。",
+                    style = TextStyle(fontSize = 11.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                GlossyButton(
+                    text = if (selected.isEmpty()) "选择要合并的照片"
+                    else "合并为实况（${selected.size}）",
+                    onClick = { if (selected.isNotEmpty()) confirm = true },
+                    enabled = selected.isNotEmpty() && !scanning
                 )
             }
         }
+    }
+
+    previewIndex?.let { index ->
+        OriginalViewer(
+            // 查看器的顺序必须与页面上的行序一致（可合并在上、不可合并在下）：
+            // 直接用扫描顺序会出现「列表第 1 行，预览却是 2 / 4」的错位
+            items = (repairable + corrupted).map { it.item },
+            initialIndex = index,
+            selectedIds = candidates.filter { it.item.path in selected }
+                .map { it.item.id }.toSet(),
+            onToggleSelected = { item ->
+                val key = item.path
+                if (candidates.any { it.item.path == key && it.repairable }) {
+                    selected = if (key in selected) selected - key else selected + key
+                }
+            },
+            onClose = { previewIndex = null }
+        )
     }
 
     if (confirm) {
         GlassDialog(
             hazeState = hazeState,
             onDismissRequest = { confirm = false },
-            title = "修复所选（${selected.size}）",
-            confirmLabel = "开始修复",
+            title = "合并为实况（${selected.size}）",
+            confirmLabel = "开始合并",
             onConfirm = {
                 confirm = false
                 startFix()
@@ -385,22 +537,163 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
             onDismissAction = { confirm = false }
         ) {
             Text(
-                "会把伴生 MP4 合并成单文件实况（相册可播放）；封面仍是糊图；" +
-                    "原 JPG 与 MP4 都不会删除。"
+                "会把伴生 MP4 合并成单文件实况（相册可播放）；封面仍是糊图，分辨率无法放大；" +
+                    "原 JPG 与 MP4 都不会删除。\n\n合并产物写入 DCIM/Camera，重复合并会得到第二份副本。"
             )
         }
     }
     summary?.let { msg ->
         GlassDialog(
             hazeState = hazeState,
-            onDismissRequest = { summary = null },
-            title = "修复结果",
+            onDismissRequest = {
+                summary = null
+                startScan()
+            },
+            title = "合并结果",
             confirmLabel = "知道了",
-            onConfirm = { summary = null }
+            onConfirm = {
+                summary = null
+                startScan()
+            }
         ) {
             Text(msg)
         }
     }
+}
+
+private enum class BrokenContentState { Loading, Error, Empty, Content }
+
+/** 分组头（选择器日期分段 / 找回位置分类头同一语言）：主标题 + 副文本 + 组选圈 */
+@Composable
+private fun BrokenGroupHeader(
+    title: String,
+    subtitle: String,
+    keys: Set<String>,
+    selected: Set<String>,
+    onToggleGroup: (Set<String>, Boolean) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(
+            start = 12.dp, end = 12.dp,
+            top = DesignTokens.SectionTop, bottom = DesignTokens.SectionBottom),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                fontSize = DesignTokens.SectionTitle,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(
+                subtitle,
+                fontSize = DesignTokens.SectionSub,
+                lineHeight = 15.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (keys.isNotEmpty()) {
+            val all = keys.all { it in selected }
+            val some = keys.any { it in selected }
+            CircleTriCheckbox(
+                state = when {
+                    all -> ToggleableState.On
+                    some -> ToggleableState.Indeterminate
+                    else -> ToggleableState.Off
+                },
+                onClick = { onToggleGroup(keys, !all) },
+                contentDescription = "全选$title"
+            )
+        }
+    }
+}
+
+/**
+ * 候选行：缩略图（点开大图）+ 文件名/字节数 + 勾选圈。
+ * 不可合并的行不响应勾选，右侧以中性角标说明「视频损坏」。
+ */
+@Composable
+private fun BrokenRow(
+    candidate: BrokenCandidate,
+    checked: Boolean,
+    busy: Boolean,
+    showDivider: Boolean,
+    onPreview: () -> Unit,
+    onToggle: () -> Unit
+) {
+    val resolver = LocalContext.current.contentResolver
+    val item = candidate.item
+    val mp4Length = VivoDual.siblingMp4(item.path)?.let { File(it).length() } ?: 0L
+    val dead = !candidate.repairable
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(
+                if (dead) Modifier
+                else Modifier.toggleable(
+                    value = checked,
+                    role = Role.Checkbox,
+                    enabled = !busy,
+                    onValueChange = { onToggle() })
+            )
+            .semantics { contentDescription = "选择 ${item.name}" }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(46.dp)
+                .clip(continuousShape(12.dp))
+                .clickable(onClick = onPreview)
+                .semantics { contentDescription = "预览 ${item.name}" }
+        ) {
+            MediaThumbnail(item.uri, resolver, Modifier.fillMaxSize())
+            if (dead) {
+                // 降饱和盖一层：一眼看出「这条不行」，但不需要文字压在缩略图上
+                Box(Modifier.fillMaxSize().background(
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)))
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                item.name,
+                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                color = if (dead) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+            Text(
+                "JPG ${formatFileSize(item.size)} · MP4 ${formatFileSize(mp4Length)}",
+                style = TextStyle(fontSize = 11.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+        if (dead) {
+            Box(
+                Modifier
+                    .clip(continuousShape(8.dp))
+                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    "视频损坏",
+                    fontSize = 11.sp,
+                    color = androidx.compose.ui.graphics.Color.White
+                )
+            }
+        } else {
+            Spacer(Modifier.width(8.dp))
+            CircleTriCheckbox(
+                state = if (checked) ToggleableState.On else ToggleableState.Off,
+                onClick = null
+            )
+        }
+    }
+    if (showDivider) GlassDivider(startInset = 68.dp)
 }
 
 /** 小文件显示 KB，避免 151 字节被写成 0MB */

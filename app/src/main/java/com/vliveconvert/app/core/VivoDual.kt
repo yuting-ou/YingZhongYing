@@ -107,6 +107,21 @@ internal object VivoDual {
             p.contains("/DCIM/Camera", ignoreCase = true)
     }
 
+    /**
+     * 严格相机目录（破损判定专用）：必须是 `DCIM/Camera` 本身，不含尾随内容。
+     *
+     * 与 [isCameraDirPath] 的差异是刻意的：[isCameraDirPath] 服务于相册置顶，
+     * 宽一点无害；而破损判定会把「无 footer 的 JPG + 同名 MP4」当相机产物合并，
+     * 宽松的 `contains("/DCIM/Camera")` 会命中用户自建的 `/DCIM/Camera_fix/`
+     * 这类同级目录——那里的成对文件是用户自己导出的，合并只会凭空多出副本。
+     */
+    internal fun isStrictCameraDirPath(path: String?): Boolean {
+        val p = path ?: return false
+        return p.contains("/DCIM/Camera/", ignoreCase = true) ||
+            p.endsWith("/DCIM/Camera", ignoreCase = true) ||
+            p.contains("/DCIM/相册/", ignoreCase = true)
+    }
+
     /** EXIF 机型校验（误报硬防线之一）：Make/Model 任一含 vivo 才认定为 vivo 相机产物 */
     private fun isVivoExif(path: String): Boolean {
         return try {
@@ -140,7 +155,7 @@ internal object VivoDual {
             if (XmpTemplate.parseMotionXmp(XmpTemplate.sniffXmp(path)).isMotion)
                 return BrokenVerdict.NOT_BROKEN
             if (hasVivoFooter(path)) return BrokenVerdict.NOT_BROKEN
-            if (!isCameraDirPath(path)) return BrokenVerdict.NOT_BROKEN
+            if (!isStrictCameraDirPath(path)) return BrokenVerdict.NOT_BROKEN
             if (!isVivoExif(path)) return BrokenVerdict.NOT_BROKEN
             if (Mp4Util.hasMoov(mp4)) BrokenVerdict.REPAIRABLE else BrokenVerdict.VIDEO_CORRUPT
         } catch (_: Exception) {

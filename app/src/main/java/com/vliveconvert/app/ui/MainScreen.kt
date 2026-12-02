@@ -105,6 +105,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -168,6 +171,8 @@ fun MainScreen(
     onRetryFailed: () -> Unit = {},
     /** 完成条目的分享（含产物 URI 的行才显示入口） */
     onShareItem: (ConvertItem) -> Unit = {},
+    /** 点缩略图看大图（列表与网格都支持；复用选择器的查看器） */
+    onPreviewItem: (ConvertItem) -> Unit = {},
     onRemove: (ConvertItem) -> Unit,
     hazeState: HazeState = rememberGlassHazeState()
 ) {
@@ -471,7 +476,8 @@ fun MainScreen(
                                                 fadeOutSpec = if (reduceMotion) null else tween(180)
                                             ),
                                             ci = ci,
-                                            onRemove = { onRemove(ci) }
+                                            onRemove = { onRemove(ci) },
+                                            onPreview = { onPreviewItem(ci) }
                                         )
                                     }
                                 }
@@ -495,7 +501,8 @@ fun MainScreen(
                                             ci = ci,
                                             onRemove = { onRemove(ci) },
                                             onReconvert = { onReconvertItem(ci) },
-                                            onShare = { onShareItem(ci) }
+                                            onShare = { onShareItem(ci) },
+                                            onPreview = { onPreviewItem(ci) }
                                         )
                                     }
                                 }
@@ -979,7 +986,8 @@ private fun ConvertItemRow(
     ci: ConvertItem,
     onRemove: () -> Unit,
     onReconvert: () -> Unit,
-    onShare: () -> Unit = {}
+    onShare: () -> Unit = {},
+    onPreview: () -> Unit = {}
 ) {
     val resolver = LocalContext.current.contentResolver
     val busy = isBusyStatus(ci.status)
@@ -1075,6 +1083,11 @@ private fun ConvertItemRow(
                             .size(46.dp)
                             .clip(continuousShape(12.dp))
                             .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f))
+                            // 用 pointerInput + onClick 语义而不是 clickable：
+                            // clickable 会 mergeDescendants，把格子里的「转换中/已转」角标
+                            // 整个并进缩略图节点，测试与读屏都看不见角标了
+                            .pointerInput(Unit) { detectTapGestures { onPreview() } }
+                            .semantics { onClick(label = "预览") { onPreview(); true } }
                     ) {
                         // 待转换也必须显示清晰预览：选中后要能认出是哪张
                         // （旧「显影」隐喻让待转换一直糊着，用户反馈看不到预览图）。
@@ -1191,7 +1204,8 @@ private fun ConvertItemRow(
 private fun ConvertItemGridCard(
     modifier: Modifier = Modifier,
     ci: ConvertItem,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onPreview: () -> Unit = {}
 ) {
     val resolver = LocalContext.current.contentResolver
     val reduceMotion = LocalReduceMotion.current
@@ -1224,7 +1238,11 @@ private fun ConvertItemGridCard(
             .graphicsLayer { translationX = shake }
             .semantics { contentDescription = "${ci.item.name}，${ci.status}" }
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(1f)
+                .pointerInput(Unit) { detectTapGestures { onPreview() } }
+                .semantics { onClick(label = "预览") { onPreview(); true } }
+        ) {
             // 完成后源文件可能已被移走：优先用导出产物 URI（与列表行同口径）
             val thumbUri = ci.outUri?.let {
                 runCatching { android.net.Uri.parse(it) }.getOrNull()

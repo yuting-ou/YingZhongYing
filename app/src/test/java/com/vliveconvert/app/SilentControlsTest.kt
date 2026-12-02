@@ -130,14 +130,18 @@ class SilentControlsTest {
 
     // ---------- 把输出移到相机：忙时不许静默 ----------
 
-    /** 转换进行中点这一行：必须给话（此前是 `if (…) return`，点了就是空气） */
+    /**
+     * 转换进行中点这一行：必须给话（此前是 `if (…) return`，点了就是空气）。
+     * test14 起入口改名为 requestMoveOutputs（统计 → 确认 → 进度 → 结果一个弹窗），
+     * 同时仍把结论写进状态行——两条通道同源，忙时的拒绝不应等扫描。
+     */
     @Test
-    fun moveOutputsToCamera_whileConverting_speaks() {
+    fun moveOutputsWhileConverting_speaks() {
         val a = launchMain()
         ConvertCenter.isConverting = true
         ConvertCenter.statusText = ""
 
-        callVoid(a, "moveOutputsToCamera")
+        callVoid(a, "requestMoveOutputs")
 
         assertTrue("转换中点「移动输出到相册」必须说明原因",
             ConvertCenter.statusText.isNotEmpty())

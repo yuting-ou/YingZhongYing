@@ -49,6 +49,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -107,6 +108,7 @@ import com.vliveconvert.app.picker.AlbumInfo
 import com.vliveconvert.app.picker.ConvertedIndex
 import com.vliveconvert.app.picker.MediaItem
 import com.vliveconvert.app.picker.MediaRepo
+import com.vliveconvert.app.picker.OriginalViewer
 import com.vliveconvert.app.picker.PickerScanner
 import com.vliveconvert.app.picker.ScanCache
 import com.vliveconvert.app.picker.PickerScreen
@@ -129,8 +131,10 @@ import com.vliveconvert.app.ui.BrokenRepairScreen
 import com.vliveconvert.app.ui.ConvertItem
 import com.vliveconvert.app.ui.FixTimeScreen
 import com.vliveconvert.app.ui.GlassDialog
+import com.vliveconvert.app.ui.GlassOutlineButton
 import com.vliveconvert.app.ui.LocationRecoveryScreen
 import com.vliveconvert.app.ui.GlassIndeterminateBar
+import com.vliveconvert.app.ui.GlassProgressBar
 import com.vliveconvert.app.ui.GlassTextField
 import com.vliveconvert.app.ui.LocalGlassBackdrop
 import com.vliveconvert.app.ui.LocalGlassQuality
@@ -383,6 +387,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var mediaRepo: MediaRepo
     private lateinit var scanner: PickerScanner
     private var showPicker by mutableStateOf(false)
+    /** 大图预览目标（队列条目的 item.key）：null = 未打开 */
+    private var previewKey by mutableStateOf<String?>(null)
     private var pickerAlbums by mutableStateOf<List<AlbumInfo>>(emptyList())
     /** 进程被杀后恢复的待转换条数：驱动主界面 Notice 卡 */
     private var recoveredQueueCount by mutableStateOf(0)
@@ -570,6 +576,16 @@ class MainActivity : ComponentActivity() {
     private var batchLogEntries by mutableStateOf(listOf<BatchLogEntry>())
     // 输出文件批量移动到 DCIM/Camera
     private var isMovingOutputs by mutableStateOf(false)
+
+    /** 移动输出到相册的弹窗状态：统计 / 确认 / 进度 / 结果（一个弹窗走完） */
+    private sealed interface MoveTask {
+        data object Scanning : MoveTask
+        data class Confirm(val count: Int, val skipped: Int) : MoveTask
+        data class Moving(val done: Int, val total: Int) : MoveTask
+        data class Done(val text: String) : MoveTask
+    }
+
+    private var moveTask by mutableStateOf<MoveTask?>(null)
     // 找回位置：检测缺坐标的本工具产物，勾选后只重建选中的几张（替代全量重建弹窗流程）
     private var showLocationRecovery by mutableStateOf(false)
     // 列表项移除的撤销条（滑动/按钮移除后 4 秒内可撤销）
@@ -1346,7 +1362,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenFixTime = { openFixTime() },
                                 onOpenBrokenRepair = { showBrokenRepair = true },
                                 onRepairLocationDisplay = { showLocationRecovery = true },
-                                onMoveOutputsToCamera = { moveOutputsToCamera() },
+                                onMoveOutputsToCamera = { requestMoveOutputs() },
                                 onExportCrashLogs = { exportCrashLogs() },
                                 onClearCrashLogs = { clearCrashLogs() },
                                 onOpenAbout = { showAbout = true },
@@ -1420,6 +1436,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 },
+                                onPreviewItem = { ci -> previewKey = ci.item.key },
                                 onRemove = { ci -> removeItemWithUndo(ci) },
                                 hazeState = appHazeState
                             )
@@ -1528,6 +1545,139 @@ class MainActivity : ComponentActivity() {
                             batchLogCount = BatchLog.load(applicationContext).size
                         }
                     )
+                }
+
+                // 大图预览：主队列点缩略图放大。复用选择器的查看器（缩放/翻页一份实现），
+                // 底栏换成「分享 / 在相册打开」；已转换的条目预览产物，未转换的预览源图
+                val previewQueue = ConvertCenter.items.toList()
+                val previewIndex = previewKey?.let { key ->
+                    previewQueue.indexOfFirst { it.item.key == key }
+                } ?: -1
+                if (previewIndex >= 0) {
+                    OriginalViewer(
+                        items = previewQueue.map { it.item },
+                        initialIndex = previewIndex,
+                        imageUri = { mi ->
+                            previewQueue.firstOrNull { it.item.key == mi.key }?.outUri
+                                ?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: mi.uri
+                        },
+                        onClose = { previewKey = null },
+                        badge = { mi ->
+                            if (previewQueue.firstOrNull { it.item.key == mi.key }?.outUri != null)
+                                "已转换" else "原图"
+                        },
+                        bottomActions = { mi ->
+                            val target = previewQueue.firstOrNull { it.item.key == mi.key }
+                                ?.outUri ?: mi.uri.toString()
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                GlassOutlineButton(
+                                    text = "分享",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    onClick = {
+                                        try {
+                                            startActivity(
+                                                Intent.createChooser(
+                                                    ShareIntents.forLivePhoto(Uri.parse(target)),
+                                                    "分享实况照片"))
+                                        } catch (_: Exception) {
+                                            lifecycleScope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    "无法分享（找不到可处理的应用）")
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                GlassOutlineButton(
+                                    text = "在相册打开",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    onClick = {
+                                        try {
+                                            startActivity(Intent(Intent.ACTION_VIEW,
+                                                Uri.parse(target)))
+                                        } catch (_: Exception) {
+                                            lifecycleScope.launch {
+                                                snackbarHostState.showSnackbar("无法打开该照片")
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    )
+                }
+
+                // 移动输出到相册：统计 → 确认 → 进度 → 结果（入口在设置页底部，
+                // 只写状态栏文字等于没有任何反馈）
+                when (val task = moveTask) {
+                    null -> Unit
+                    is MoveTask.Scanning -> GlassDialog(
+                        hazeState = appHazeState,
+                        onDismissRequest = { moveTask = null },
+                        title = "移动输出到相册",
+                        dismissLabel = "取消",
+                        onDismissAction = { moveTask = null },
+                        dismissOnOutside = false
+                    ) {
+                        Text("正在统计输出目录（${outputRelPath}）里的产物…")
+                        Spacer(Modifier.height(12.dp))
+                        GlassIndeterminateBar(Modifier.fillMaxWidth())
+                    }
+                    is MoveTask.Confirm -> GlassDialog(
+                        hazeState = appHazeState,
+                        onDismissRequest = { moveTask = null },
+                        title = "移动输出到相册",
+                        confirmLabel = "开始移动",
+                        onConfirm = { startMoveOutputs(task.count) },
+                        dismissLabel = "取消",
+                        onDismissAction = { moveTask = null }
+                    ) {
+                        Text(
+                            buildString {
+                                append("将 ${task.count} 个本工具产物从 $outputRelPath " +
+                                    "移到 DCIM/Camera。")
+                                if (task.skipped > 0) {
+                                    append("\n\n另有 ${task.skipped} 个文件不是「影中影」产物" +
+                                        "（没有实况标记），不会被移动。")
+                                }
+                                append("\n\n文件内容不变，只是所在相册分区改变；" +
+                                    "原相册里的位置记录会一并更新。")
+                            }
+                        )
+                    }
+                    is MoveTask.Moving -> GlassDialog(
+                        hazeState = appHazeState,
+                        onDismissRequest = {},
+                        title = "正在移动到 DCIM/Camera",
+                        dismissOnBack = false,
+                        dismissOnOutside = false
+                    ) {
+                        Text("${task.done} / ${task.total}")
+                        Spacer(Modifier.height(12.dp))
+                        GlassProgressBar(
+                            progress = if (task.total > 0)
+                                task.done.toFloat() / task.total else 0f,
+                            modifier = Modifier.fillMaxWidth(),
+                            height = 6.dp,
+                            active = true
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "移动完成后相册会刷新分区，请稍候…",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    is MoveTask.Done -> GlassDialog(
+                        hazeState = appHazeState,
+                        onDismissRequest = { moveTask = null },
+                        title = "移动输出到相册",
+                        confirmLabel = "知道了",
+                        onConfirm = { moveTask = null }
+                    ) {
+                        Text(task.text)
+                    }
                 }
 
                 // 转换前的影响面预估：把可确定的事实摊开再开跑
@@ -2728,57 +2878,89 @@ class MainActivity : ComponentActivity() {
         MediaExport.moveUriToCamera(this, item.uri, item.name)
 
     /**
-     * 把输出目录中的**已转换产物**移动到 DCIM/Camera。
-     *
      * 只移动本工具产出的单文件实况（XMP 含 MotionPhoto 标记，与 MediaExport 的判别同源）：
      * 输出目录是用户可配置的，若被指向一个还放着其它照片的目录，全量移动会把无关照片
      * 一并挪进相机相册。跳过的数量如实回报。
      */
-    private fun moveOutputsToCamera() {
-        if (isMovingOutputs) {
-            ConvertCenter.statusText = "正在移动输出文件，请稍候"
-            return
-        }
+    /**
+     * 移动输出到相册：统计 → 确认 → 进度 → 结果，全在一个弹窗里走完。
+     *
+     * 旧实现只把进度写进 ConvertCenter.statusText，而入口在设置页最底部、
+     * 状态文字在页面最顶部——用户在设置页点完「移动输出到相册」什么都看不到。
+     * 输出目录可配置，若被指向还放着其它照片的目录，全量移动会把无关照片一起挪走，
+     * 所以先把「会动几个、跳过几个」摆出来让用户确认。
+     */
+    private fun requestMoveOutputs() {
+        if (isMovingOutputs) return
         if (ConvertCenter.isConverting) {
-            ConvertCenter.statusText = "转换进行中，等本轮完成后再移动输出文件"
+            reportMove("转换进行中，等本轮完成后再移动输出文件")
             return
         }
         if (outputRelPath.equals("DCIM/Camera", ignoreCase = true)) {
-            ConvertCenter.statusText = "输出目录已是 DCIM/Camera，无需移动"
+            reportMove("输出目录已经是 DCIM/Camera，无需移动")
             return
         }
+        moveTask = MoveTask.Scanning
         lifecycleScope.launch(Dispatchers.IO) {
-            withContext(Dispatchers.Main) { isMovingOutputs = true }
             val all = queryImagesIn(outputRelPath)
-            val items = all.filter { XmpTemplate.isMotionPhoto(it.path) }
-            val skipped = all.size - items.size
-            if (items.isEmpty()) {
-                withContext(Dispatchers.Main) {
-                    isMovingOutputs = false
-                    ConvertCenter.statusText = if (all.isEmpty())
-                        "输出目录（$outputRelPath）中没有可移动的文件"
-                    else
-                        "输出目录（$outputRelPath）中没有本工具转换的实况产物" +
-                            "（已跳过 $skipped 个其它文件）"
+            val products = all.filter { XmpTemplate.isMotionPhoto(it.path) }
+            val skipped = all.size - products.size
+            withContext(Dispatchers.Main) {
+                if (all.isEmpty()) {
+                    reportMove("输出目录（$outputRelPath）里没有文件可移动")
+                } else if (products.isEmpty()) {
+                    reportMove("输出目录（$outputRelPath）里没有本工具转换的实况产物" +
+                        (if (skipped > 0) "（已跳过 $skipped 个其它文件）" else ""))
+                } else {
+                    moveTask = MoveTask.Confirm(products.size, skipped)
+                    ConvertCenter.statusText = "待移动：${products.size} 个产物"
                 }
-                return@launch
             }
+        }
+    }
+
+    /** 结果同时落到状态行（主界面可见的「最近一次操作」）与弹窗，两处文案同源 */
+    private fun reportMove(text: String) {
+        ConvertCenter.statusText = text
+        moveTask = MoveTask.Done(text)
+    }
+
+    private fun startMoveOutputs(expected: Int) {
+        moveTask = MoveTask.Moving(0, expected)
+        lifecycleScope.launch(Dispatchers.IO) {
+            isMovingOutputs = true
             var ok = 0
             var fail = 0
-            for ((idx, item) in items.withIndex()) {
+            // 确认到开跑之间文件可能被改：重新取一次，口径与统计时一致（只动本工具产物）
+            val all = queryImagesIn(outputRelPath)
+            val products = all.filter { XmpTemplate.isMotionPhoto(it.path) }
+            val skipped = all.size - products.size
+            products.forEachIndexed { index, item ->
                 if (moveOneToCamera(item)) ok++ else fail++
-                withContext(Dispatchers.Main) {
-                    ConvertCenter.statusText = "正在移动到 DCIM/Camera…${idx + 1}/${items.size}"
-                }
+                val done = index + 1
+                val total = products.size
+                withContext(Dispatchers.Main) { moveTask = MoveTask.Moving(done, total) }
             }
             withContext(Dispatchers.Main) {
                 isMovingOutputs = false
                 ConvertCenter.statusText = "移动完成：$ok 个文件已移到 DCIM/Camera" +
                     (if (fail > 0) "，失败 $fail 个" else "") +
                     (if (skipped > 0) "；已跳过 $skipped 个非本工具产物" else "")
+                moveTask = MoveTask.Done(
+                    buildString {
+                        append("已移动 $ok 个文件到 DCIM/Camera。")
+                        if (fail > 0)
+                            append("\n失败 $fail 个：系统只允许本应用移动自己写入的媒体" +
+                                "（或被其它应用占用），可在相册里手动整理。")
+                        if (skipped > 0)
+                            append("\n跳过 $skipped 个非本工具产物——它们不是「影中影」转换出来的，" +
+                                "不属于这次搬移。")
+                    }
+                )
             }
         }
     }
+
 }
 
 /**
@@ -2854,7 +3036,10 @@ internal fun PreflightContent(
             when {
                 !hasLocationPermission -> "未授予「位置」权限"
                 gpsCensus != null && gpsCensus.withoutGps > 0 ->
-                    "EXIF 无坐标≠无位置，转换时从 XMP/视频恢复"
+                    // 12sp 下这一栏约 20 个汉字宽：写成「EXIF 无坐标≠无位置，转换时从
+                    // XMP/视频恢复」会在末尾挤出一个孤字（换行残字），短句同时保证
+                    // 窄屏（360dp）也只断成两行完整短语
+                    "无坐标≠没位置：从 XMP/视频恢复"
                 else -> null
             },
             // 源本身无位置不是失败（不染错误色）；只有权限缺失才是「会丢失」

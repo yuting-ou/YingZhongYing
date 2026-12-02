@@ -1065,7 +1065,9 @@ fun GlassIconButton(
 fun GlossyButton(
     text: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** 主按钮没有可用目标时（如未选任何照片）压暗并停用点击，而不是换一个灰色按钮 */
+    enabled: Boolean = true
 ) {
     val primary = MaterialTheme.colorScheme.primary
     // 深色主题的 primary 是浅薰衣草色：若仍用白字，对比度只有 ~1.5:1。
@@ -1083,6 +1085,7 @@ fun GlossyButton(
             .graphicsLayer {
             scaleX = scale
             scaleY = scale
+            alpha = if (enabled) 1f else 0.45f
         }
             .shadow(18.dp, CircleShape, clip = false,
                 ambientColor = primary.copy(alpha = 0.42f),
@@ -1091,7 +1094,10 @@ fun GlossyButton(
             .background(Brush.verticalGradient(listOf(top, bottom)))
             .border(1.dp, Brush.verticalGradient(
                 listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.18f))), CircleShape)
-            .clickable(interactionSource = interaction, indication = LocalIndication.current) { onClick() },
+            .clickable(
+                enabled = enabled,
+                interactionSource = interaction,
+                indication = LocalIndication.current) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(

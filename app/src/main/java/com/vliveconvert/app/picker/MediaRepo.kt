@@ -245,6 +245,44 @@ open class MediaRepo(private val resolver: ContentResolver) {
         return result
     }
 
+    /**
+     * 相机目录里已登记的伴生视频文件名主干（小写、不含扩展名）。
+     *
+     * 用途：破损扫描的**廉价预筛**——逐张照片做两次 `File.exists()`（同目录 mp4 的
+     * stat）在 FUSE 存储上约 10~20ms/次，2300 张要 40s+。先用一次游标查出
+     * 「哪些名字有伴生视频」，再只对可能的成对文件跑判定，扫描回到秒级。
+     * 判定本身仍由 [com.vliveconvert.app.core.VivoDual.brokenVerdict] 唯一决定，
+     * 这里只决定「要不要去问」。
+     */
+    open fun queryCameraVideoStems(): Set<String> {
+        val stems = HashSet<String>()
+        try {
+            resolver.query(
+                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL),
+                arrayOf(
+                    MediaStore.Video.Media.DISPLAY_NAME,
+                    MediaStore.Video.Media.RELATIVE_PATH
+                ),
+                null, null, null
+            )?.use { c ->
+                val iName = c.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+                val iRel = c.getColumnIndexOrThrow(MediaStore.Video.Media.RELATIVE_PATH)
+                while (c.moveToNext()) {
+                    val rel = c.getString(iRel) ?: continue
+                    // 只认 DCIM/Camera 本身：DCIM/Camera_fix 这类相邻目录是用户自建目录，
+                    // 里面的同名视频不算「相机伴生视频」
+                    val dir = rel.trimEnd('/')
+                    if (!(dir.endsWith("DCIM/Camera", ignoreCase = true) ||
+                            dir.contains("DCIM/相册", ignoreCase = true))) continue
+                    val name = c.getString(iName) ?: continue
+                    stems.add(name.substringBeforeLast('.').lowercase())
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return stems
+    }
+
     private class AlbumBuilder(
         val bucketId: Long,
         val name: String,

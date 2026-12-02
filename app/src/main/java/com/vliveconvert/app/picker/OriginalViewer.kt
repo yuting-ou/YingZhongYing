@@ -99,16 +99,27 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
- * 全屏原图查看：点网格左上角放大镜进入。
+ * 全屏原图查看：点网格左上角放大镜进入（主队列/破损修复页复用同一个查看器，
+ * 不再维护第二份缩放与翻页实现）。
  * 原图与网格缩略图分开加载（这里才解码 JPG 本身），左右翻当前可见列表。
+ *
+ * 两种底栏语义：
+ * - 有 [onToggleSelected]（选择器、破损修复页）：显示已选张数与「选择这张」；
+ * - 无选择语义（主队列的产物预览）：只渲染 [bottomActions] 传入的动作。
  */
 @Composable
 internal fun OriginalViewer(
     items: List<MediaItem>,
     initialIndex: Int,
-    selectedIds: Set<Long>,
-    onToggleSelected: (MediaItem) -> Unit,
-    onClose: () -> Unit
+    selectedIds: Set<Long> = emptySet(),
+    onToggleSelected: ((MediaItem) -> Unit)? = null,
+    onClose: () -> Unit,
+    /** 右上角徽标（默认「原图」；主队列里按条目区分「已转换」） */
+    badge: (MediaItem) -> String = { "原图" },
+    /** 无选择语义时的底部动作（分享 / 在相册打开）；null = 不渲染底栏 */
+    bottomActions: (@Composable (MediaItem) -> Unit)? = null,
+    /** 实际解码哪张图：主队列里已转换的条目要预览产物，而不是原图 */
+    imageUri: (MediaItem) -> Uri = { it.uri }
 ) {
     if (items.isEmpty()) return
 
@@ -275,6 +286,7 @@ internal fun OriginalViewer(
                 ) { index ->
                     OriginalPage(
                         item = items[index],
+                        uri = imageUri(items[index]),
                         modifier = Modifier.fillMaxSize(),
                         onImageSize = { size ->
                             if (pager.currentPage == index) imageSize = size
@@ -330,7 +342,7 @@ internal fun OriginalViewer(
                     )
                 }
                 Text(
-                    "原图",
+                    badge(item),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary,
@@ -342,36 +354,42 @@ internal fun OriginalViewer(
             }
         }
 
-        // 底栏：选择/取消与手势提示
-        HazeGlassCard(
-            hazeState = hazeState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            radius = 28.dp,
-            contentPadding = PaddingValues(DesignTokens.DockPadding)
-        ) {
-            Column {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "已选 ${selectedIds.size} 张",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        "双指缩放 · 双击放大",
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+        // 底栏：选择/取消与手势提示；无选择语义时换成调用方给的动作行
+        if (onToggleSelected != null || bottomActions != null) {
+            HazeGlassCard(
+                hazeState = hazeState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                radius = 28.dp,
+                contentPadding = PaddingValues(DesignTokens.DockPadding)
+            ) {
+                Column {
+                    if (onToggleSelected != null) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "已选 ${selectedIds.size} 张",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                "双指缩放 · 双击放大",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.size(8.dp))
+                        GlossyButton(
+                            text = if (selected) "已选 · 取消选择" else "选择这张",
+                            onClick = { onToggleSelected(item) }
+                        )
+                    } else {
+                        bottomActions?.invoke(item)
+                    }
                 }
-                Spacer(Modifier.size(8.dp))
-                GlossyButton(
-                    text = if (selected) "已选 · 取消选择" else "选择这张",
-                    onClick = { onToggleSelected(item) }
-                )
             }
         }
     }
@@ -380,17 +398,18 @@ internal fun OriginalViewer(
 @Composable
 private fun OriginalPage(
     item: MediaItem,
+    uri: Uri,
     modifier: Modifier = Modifier,
     onImageSize: (IntSize) -> Unit
 ) {
     val context = LocalContext.current
     val reduceMotion = LocalReduceMotion.current
-    var attempt by remember(item.uri) { mutableIntStateOf(0) }
-    val state by produceState<OriginalLoadState>(OriginalLoadState.Loading, item.uri, attempt) {
+    var attempt by remember(uri) { mutableIntStateOf(0) }
+    val state by produceState<OriginalLoadState>(OriginalLoadState.Loading, uri, attempt) {
         value = OriginalLoadState.Loading
         value = try {
             val bitmap = withContext(Dispatchers.IO) {
-                OriginalImageLoader.load(context.contentResolver, item.uri)
+                OriginalImageLoader.load(context.contentResolver, uri)
             }
             if (!isActive) return@produceState
             OriginalLoadState.Ready(bitmap)
@@ -406,7 +425,7 @@ private fun OriginalPage(
     ) { s ->
         when (s) {
             OriginalLoadState.Loading -> Box(modifier, contentAlignment = Alignment.Center) {
-                MediaThumbnail(item.uri, context.contentResolver, Modifier.fillMaxSize().alpha(0.32f))
+                MediaThumbnail(uri, context.contentResolver, Modifier.fillMaxSize().alpha(0.32f))
                 if (reduceMotion) {
                     Canvas(Modifier.size(32.dp)) {
                         val stroke = 3.dp.toPx()
@@ -480,7 +499,7 @@ private fun OriginalPage(
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.15f))
                         .clickable {
-                            OriginalImageLoader.evict(item.uri)
+                            OriginalImageLoader.evict(uri)
                             attempt++
                         }
                         .padding(horizontal = 24.dp, vertical = 12.dp),

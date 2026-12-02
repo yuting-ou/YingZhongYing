@@ -241,6 +241,19 @@ class BrokenRepairTest {
     }
 
     @Test
+    fun lookalikeCameraFolderIsNotCameraDir() {
+        // DCIM/Camera_fix 这类相邻目录是用户自建的：宽口径 contains("/DCIM/Camera")
+        // 会误把其中的成对文件当相机产物合并，凭空多出副本
+        val root = Files.createTempDirectory("vlc_bk_lookalike").toFile()
+        val dir = File(root, "DCIM/Camera_fix").apply { mkdirs() }
+        dir.resolve("IMG_1108.mp4").writeBytes(liveMp4())
+        val jpg = dir.resolve("IMG_1108.jpg").apply { writeBytes(brokenJpeg()) }
+        assertEquals(BrokenVerdict.NOT_BROKEN, VivoDual.brokenVerdict(jpg.absolutePath))
+        assertTrue("宽口径仍认（相册置顶用）", VivoDual.isCameraDirPath(jpg.absolutePath))
+        assertFalse("严格口径不认（破损判定用）", VivoDual.isStrictCameraDirPath(jpg.absolutePath))
+    }
+
+    @Test
     fun brokenVerdictIsExceptionSafe() {
         assertEquals(BrokenVerdict.NOT_BROKEN, VivoDual.brokenVerdict(""))
         assertEquals(BrokenVerdict.NOT_BROKEN,

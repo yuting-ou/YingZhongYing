@@ -1,7 +1,19 @@
 package com.vliveconvert.app.ui
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.min
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -13,6 +25,12 @@ import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import java.util.Locale
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -120,6 +138,10 @@ fun LocationRecoveryScreen(
     /** 导出诊断报告默认脱敏坐标；勾选后才带精确坐标（主动选择） */
     var reportWithCoords by remember { mutableStateOf(false) }
     var showOk by remember { mutableStateOf(false) }
+    /** 候选列表视图：网格看「是哪张」，列表看「为什么 / 坐标是多少」 */
+    var listMode by remember { mutableStateOf(false) }
+    /** 没有地图应用时不静默：弹窗给出坐标 */
+    var mapError by remember { mutableStateOf<String?>(null) }
     var lastRecords by remember { mutableStateOf<List<LocationHealth.ReportLine>>(emptyList()) }
     val repairing = ConvertCenter.isLocationRepairing
     val repairProgress = ConvertCenter.repairProgress
@@ -252,6 +274,54 @@ fun LocationRecoveryScreen(
         }
     }
 
+    // ── 列表条目：网格 / 列表两种视图共用同一份分组与顺序（避免两份分页逻辑走偏）──
+    val entries: List<LocEntry> = buildList {
+        fun addPhotos(group: List<LocationDisplayRepair.HealthRow>, selectable: Boolean) {
+            group.forEach { add(LocEntry.Photo(it.uri.toString(), it, selectable)) }
+        }
+        if (repairNeeded.isNotEmpty()) {
+            val keys = repairNeeded.map { it.uri.toString() }.toSet()
+            add(LocEntry.Section("hdr_repair", "需修复（${repairNeeded.size}）",
+                "相册里不显示位置，勾选后可修复", repairNeeded) { select ->
+                selected = if (select) selected + keys else selected - keys
+            })
+            addPhotos(repairNeeded, selectable = true)
+        }
+        if (noLocation.isNotEmpty()) {
+            add(LocEntry.Section("hdr_noloc", "无位置（${noLocation.size}）",
+                "源照片拍摄时未记录坐标，相册不显示且无法恢复"))
+            addPhotos(noLocation, selectable = false)
+        }
+        if (unreadable.isNotEmpty()) {
+            add(LocEntry.Section("hdr_unreadable", "读取失败（${unreadable.size}）",
+                "产物文件读取异常（故障，不是无坐标）"))
+            addPhotos(unreadable, selectable = false)
+        }
+        if (unknown.isNotEmpty()) {
+            val keys = unknown.map { it.uri.toString() }.toSet()
+            add(LocEntry.Section(
+                key = "hdr_unknown",
+                title = "待确认（${unknown.size}）",
+                subtitle = "这些照片文件已带坐标、大概率正常显示；" +
+                    (if (outcome?.calibration?.isUsable == true)
+                        "但个别行坐标读取失败，无法确认"
+                    else "本机媒体库坐标列读不出，无法确认行坐标是否在位") +
+                    "。如发现某张在相册里没位置，展开勾选即可修复",
+                group = if (showUnknown) unknown else emptyList(),
+                expandLabel = if (showUnknown) "收起" else "展开",
+                onToggleSection = { showUnknown = !showUnknown },
+                onToggleGroup = if (showUnknown) { { select ->
+                    selected = if (select) selected + keys else selected - keys
+                } } else null
+            ))
+            if (showUnknown) addPhotos(unknown, selectable = true)
+        }
+        if (showOk && okRows.isNotEmpty()) {
+            add(LocEntry.Section("hdr_ok", "已正常（${okRows.size}）", "文件与媒体库行均带坐标"))
+            addPhotos(okRows, selectable = false)
+        }
+    }
+
     GlassScrollPauseScope(gridState) {
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -292,8 +362,17 @@ fun LocationRecoveryScreen(
                 style = TextStyle(fontSize = DesignTokens.TitleSubpage,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = DesignTokens.TitleSubpageTracking,
-                    color = MaterialTheme.colorScheme.onBackground)
+                    color = MaterialTheme.colorScheme.onBackground),
+                modifier = Modifier.weight(1f)
             )
+            // 视图切换放顶栏：工具行已经承载「计数 + 已选 + 全选」，再塞一个控件会挤爆
+            GlassIconTile(
+                size = 38.dp,
+                onClick = { listMode = !listMode },
+                contentDescription = if (listMode) "切换为网格" else "切换为列表"
+            ) {
+                ViewModeGlyph(listMode)
+            }
         }
 
         if (!locationGranted) {
@@ -319,10 +398,28 @@ fun LocationRecoveryScreen(
                 }
             }
         } else {
+            // ── 位置分布：离线投影示意（不联网、不加载底图），点图钉交给系统地图 ──
+            if (!scanning && rows.isNotEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = DesignTokens.ScreenHMargin, vertical = 8.dp)
+                ) {
+                    LocationMapCard(
+                        rows = rows,
+                        onOpenPoint = { lat, lng, label ->
+                            if (!openInMaps(context, lat, lng, label)) {
+                                mapError = "本机没有可用的地图应用。\n\n坐标为 " +
+                                    "%.5f, %.5f".format(lat, lng)
+                            }
+                        }
+                    )
+                }
+            }
+
             // ── 工具行（选择器同款节奏）：计数摘要（左） + 已选/全选（右）──
             Row(
                 Modifier.fillMaxWidth()
-                    .padding(start = DesignTokens.ScreenHMargin, end = 12.dp, top = 6.dp),
+                    .padding(start = DesignTokens.ScreenHMargin, end = 6.dp, top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -424,145 +521,16 @@ fun LocationRecoveryScreen(
                         } else null,
                         onAction = if (okRows.isNotEmpty()) {{ showOk = !showOk }} else null
                     )
-                    LocationContentState.Content -> LazyVerticalGrid(
-                        state = gridState,
-                        columns = GridCells.Fixed(DesignTokens.GridColumns),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = 12.dp, end = 12.dp, top = 4.dp, bottom = 116.dp),
-                        horizontalArrangement = Arrangement.spacedBy(DesignTokens.GridSpacing),
-                        verticalArrangement = Arrangement.spacedBy(DesignTokens.GridSpacing)
-                    ) {
-                        if (repairNeeded.isNotEmpty()) {
-                            item(key = "hdr_repair", span = { GridItemSpan(DesignTokens.GridColumns) }) {
-                                ClassificationHeader(
-                                    title = "需修复（${repairNeeded.size}）",
-                                    subtitle = "相册里不显示位置，勾选后可修复",
-                                    group = repairNeeded,
-                                    selected = selected,
-                                    onToggleGroup = { keys, select ->
-                                        selected = if (select) selected + keys else selected - keys
-                                    }
-                                )
-                            }
-                            items(repairNeeded, key = { it.uri.toString() }) { row ->
-                                RecoveryGridCell(
-                                    row = row,
-                                    selected = row.uri.toString() in selected,
-                                    onToggle = {
-                                        val key = row.uri.toString()
-                                        selected = if (key in selected) selected - key
-                                        else selected + key
-                                    }
-                                )
-                            }
+                    LocationContentState.Content -> LocContentView(
+                        entries = entries,
+                        selected = selected,
+                        listMode = listMode,
+                        gridState = gridState,
+                        onToggleRow = { row ->
+                            val key = row.uri.toString()
+                            selected = if (key in selected) selected - key else selected + key
                         }
-                        if (noLocation.isNotEmpty()) {
-                            item(key = "hdr_noloc", span = { GridItemSpan(DesignTokens.GridColumns) }) {
-                                ClassificationHeader(
-                                    title = "无位置（${noLocation.size}）",
-                                    subtitle = "源照片拍摄时未记录坐标，相册不显示且无法恢复",
-                                    group = emptyList(),
-                                    selected = selected,
-                                    onToggleGroup = { _, _ -> }
-                                )
-                            }
-                            items(noLocation, key = { it.uri.toString() }) { row ->
-                                RecoveryGridCell(row = row, selected = false, onToggle = {})
-                            }
-                        }
-                        if (unreadable.isNotEmpty()) {
-                            item(key = "hdr_unreadable", span = { GridItemSpan(DesignTokens.GridColumns) }) {
-                                ClassificationHeader(
-                                    title = "读取失败（${unreadable.size}）",
-                                    subtitle = "产物文件读取异常（故障，不是无坐标）",
-                                    group = emptyList(),
-                                    selected = selected,
-                                    onToggleGroup = { _, _ -> }
-                                )
-                            }
-                            items(unreadable, key = { it.uri.toString() }) { row ->
-                                RecoveryGridCell(row = row, selected = false, onToggle = {})
-                            }
-                        }
-                        if (unknown.isNotEmpty()) {
-                            item(key = "hdr_unknown", span = { GridItemSpan(DesignTokens.GridColumns) }) {
-                                // 待确认：折叠态说明「为什么不能确定」；展开后组内可全选修复
-                                Column(Modifier.fillMaxWidth().padding(
-                                    start = 8.dp, end = 8.dp, top = 16.dp, bottom = 6.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            "待确认（${unknown.size}）" +
-                                                if (showUnknown) " · 收起" else " · 展开",
-                                            fontSize = DesignTokens.SectionTitle,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(continuousShape(8.dp))
-                                                .clickable { showUnknown = !showUnknown }
-                                                .padding(vertical = 8.dp)
-                                        )
-                                        if (showUnknown) {
-                                            val keys = unknown.map { it.uri.toString() }.toSet()
-                                            val groupAll = keys.all { it in selected }
-                                            val groupSome = keys.any { it in selected }
-                                            CircleTriCheckbox(
-                                                state = when {
-                                                    groupAll -> ToggleableState.On
-                                                    groupSome -> ToggleableState.Indeterminate
-                                                    else -> ToggleableState.Off
-                                                },
-                                                onClick = {
-                                                    selected = if (groupAll) selected - keys
-                                                    else selected + keys
-                                                },
-                                                contentDescription = "全选待确认照片"
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        "这些照片文件已带坐标、大概率正常显示；" +
-                                            (if (outcome?.calibration?.isUsable == true)
-                                                "但个别行坐标读取失败，无法确认"
-                                            else
-                                                "本机媒体库坐标列读不出，无法确认行坐标是否在位") +
-                                            "。如发现某张在相册里没位置，展开勾选即可修复",
-                                        fontSize = DesignTokens.SectionSub,
-                                        lineHeight = 15.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            if (showUnknown) {
-                                items(unknown, key = { it.uri.toString() }) { row ->
-                                    RecoveryGridCell(
-                                        row = row,
-                                        selected = row.uri.toString() in selected,
-                                        onToggle = {
-                                            val key = row.uri.toString()
-                                            selected = if (key in selected) selected - key
-                                            else selected + key
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                        if (showOk && okRows.isNotEmpty()) {
-                            item(key = "hdr_ok", span = { GridItemSpan(DesignTokens.GridColumns) }) {
-                                ClassificationHeader(
-                                    title = "已正常（${okRows.size}）",
-                                    subtitle = "文件与媒体库行均带坐标",
-                                    group = emptyList(),
-                                    selected = selected,
-                                    onToggleGroup = { _, _ -> }
-                                )
-                            }
-                            items(okRows, key = { it.uri.toString() }) { row ->
-                                RecoveryGridCell(row = row, selected = false, onToggle = {})
-                            }
-                        }
-                    }
+                    )
                 }
                 }
             }
@@ -683,6 +651,17 @@ fun LocationRecoveryScreen(
             Text(msg + "\n\n可点底部「导出报告」把逐张判定与修复明细回传，便于定位问题。")
         }
     }
+    mapError?.let { msg ->
+        GlassDialog(
+            hazeState = hazeState,
+            onDismissRequest = { mapError = null },
+            title = "无法打开地图",
+            confirmLabel = "知道了",
+            onConfirm = { mapError = null }
+        ) {
+            Text(msg)
+        }
+    }
     exportError?.let { msg ->
         GlassDialog(
             hazeState = hazeState,
@@ -699,6 +678,23 @@ fun LocationRecoveryScreen(
 
 /** 分类角标的底/字配对（bg 必须配 onXxx 级别的文字色，防止深色下亮底白字不可读） */
 private data class BadgeSpec(val text: String, val bg: Color, val fg: Color)
+
+/** 角标映射的唯一实现：网格格子与列表行必须说同一句话、用同一对颜色 */
+@Composable
+private fun badgeSpecFor(classification: LocationHealth.Classification): BadgeSpec =
+    when (classification) {
+        LocationHealth.Classification.REPAIR_NEEDED ->
+            BadgeSpec("需修复", statusColors.warning, statusColors.onWarning)
+        LocationHealth.Classification.UNKNOWN ->
+            BadgeSpec("待确认", Color.Black.copy(alpha = 0.55f), Color.White)
+        LocationHealth.Classification.NO_LOCATION ->
+            BadgeSpec("无位置", Color.Black.copy(alpha = 0.55f), Color.White)
+        LocationHealth.Classification.UNREADABLE ->
+            BadgeSpec("读失败", MaterialTheme.colorScheme.error,
+                MaterialTheme.colorScheme.onError)
+        LocationHealth.Classification.OK ->
+            BadgeSpec("", Color.Transparent, Color.Transparent)
+    }
 
 /** 分类分段头（选择器日期分段同款）：主标题 + 副文本 + 可选组全选圈（支持半选态） */
 @Composable
@@ -834,19 +830,7 @@ private fun RecoveryGridCell(
         // 需修复=琥珀（与主界面丢位置警告同语义色）；无位置/待确认=中性黑；
         // 读取失败=error；已正常=不显示（干净格子）。
         // 文字用各自的 onXxx 配对色：深色下 warning/error 都是亮色底，白字对比不达标
-        val badge = when (row.classification) {
-            LocationHealth.Classification.REPAIR_NEEDED ->
-                BadgeSpec("需修复", statusColors.warning, statusColors.onWarning)
-            LocationHealth.Classification.UNKNOWN ->
-                BadgeSpec("待确认", Color.Black.copy(alpha = 0.55f), Color.White)
-            LocationHealth.Classification.NO_LOCATION ->
-                BadgeSpec("无位置", Color.Black.copy(alpha = 0.55f), Color.White)
-            LocationHealth.Classification.UNREADABLE ->
-                BadgeSpec("读失败", MaterialTheme.colorScheme.error,
-                    MaterialTheme.colorScheme.onError)
-            LocationHealth.Classification.OK ->
-                BadgeSpec("", Color.Transparent, Color.Transparent)
-        }
+        val badge = badgeSpecFor(row.classification)
         if (badge.text.isNotEmpty()) {
             Box(
                 Modifier
@@ -884,11 +868,510 @@ private fun RecoveryGridCell(
                 contentAlignment = Alignment.Center
             ) {
                 if (selected) {
+                    // 深色主题 primary 是浅薰衣草：白勾只有 ~1.5:1，必须用 onPrimary
+                    val checkTint = if (MaterialTheme.colorScheme.primary.luminance() > 0.42f)
+                        MaterialTheme.colorScheme.onPrimary else Color.White
                     Icon(
                         Icons.Filled.Check, contentDescription = null,
-                        tint = Color.White, modifier = Modifier.size(14.dp)
+                        tint = checkTint, modifier = Modifier.size(14.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+// ────────────────────────────── 候选列表 + 位置地图 ──────────────────────────────
+
+/** 网格 / 列表两种视图共用的条目：分组头与照片交错，顺序只在这里定一次 */
+private sealed interface LocEntry {
+    val key: String
+
+    data class Section(
+        override val key: String,
+        val title: String,
+        val subtitle: String,
+        val group: List<LocationDisplayRepair.HealthRow> = emptyList(),
+        val expandLabel: String? = null,
+        val onToggleSection: (() -> Unit)? = null,
+        val onToggleGroup: ((Boolean) -> Unit)? = null
+    ) : LocEntry
+
+    data class Photo(
+        override val key: String,
+        val row: LocationDisplayRepair.HealthRow,
+        val selectable: Boolean
+    ) : LocEntry
+}
+
+@Composable
+private fun LocContentView(
+    entries: List<LocEntry>,
+    selected: Set<String>,
+    listMode: Boolean,
+    gridState: LazyGridState,
+    onToggleRow: (LocationDisplayRepair.HealthRow) -> Unit
+) {
+    if (listMode) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            // 底部留出整块 Dock 的高度：产物缩略图很鲜艳，从半透明 Dock 底下滚过会糊成
+            // 一片彩色，按钮上的字也跟着花掉
+            contentPadding = PaddingValues(
+                start = 12.dp, end = 12.dp, top = 4.dp, bottom = 184.dp)
+        ) {
+            entries.forEachIndexed { index, entry ->
+                when (entry) {
+                    is LocEntry.Section -> item(key = entry.key) {
+                        LocSectionHeader(entry, selected)
+                    }
+                    is LocEntry.Photo -> item(key = "row_" + entry.key) {
+                        LocListRow(
+                            row = entry.row,
+                            checked = entry.key in selected,
+                            selectable = entry.selectable,
+                            showDivider = entries.getOrNull(index + 1) is LocEntry.Photo,
+                            onToggle = { onToggleRow(entry.row) }
+                        )
+                    }
+                }
+            }
+        }
+    } else {
+        LazyVerticalGrid(
+            state = gridState,
+            columns = GridCells.Fixed(DesignTokens.GridColumns),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 12.dp, end = 12.dp, top = 4.dp, bottom = 184.dp),
+            horizontalArrangement = Arrangement.spacedBy(DesignTokens.GridSpacing),
+            verticalArrangement = Arrangement.spacedBy(DesignTokens.GridSpacing)
+        ) {
+            entries.forEach { entry ->
+                when (entry) {
+                    is LocEntry.Section -> item(
+                        key = entry.key,
+                        span = { GridItemSpan(DesignTokens.GridColumns) }
+                    ) {
+                        LocSectionHeader(entry, selected)
+                    }
+                    is LocEntry.Photo -> item(key = "cell_" + entry.key) {
+                        RecoveryGridCell(
+                            row = entry.row,
+                            selected = entry.key in selected,
+                            onToggle = { onToggleRow(entry.row) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 分组头：主标题（可点开合）+ 副文本 + 可选组全选圈 */
+@Composable
+private fun LocSectionHeader(entry: LocEntry.Section, selected: Set<String>) {
+    Row(
+        Modifier.fillMaxWidth().padding(
+            start = 8.dp, top = DesignTokens.SectionTop, bottom = DesignTokens.SectionBottom),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    entry.title,
+                    fontSize = DesignTokens.SectionTitle,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .then(
+                            if (entry.onToggleSection != null) {
+                                Modifier
+                                    .clip(continuousShape(8.dp))
+                                    .clickable { entry.onToggleSection.invoke() }
+                                    .padding(vertical = 4.dp)
+                            } else Modifier
+                        )
+                        .semantics { heading() }
+                )
+                if (entry.expandLabel != null) {
+                    Text(
+                        " · ${entry.expandLabel}",
+                        fontSize = DesignTokens.SectionSub,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            Text(
+                entry.subtitle,
+                fontSize = DesignTokens.SectionSub,
+                lineHeight = 15.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (entry.group.isNotEmpty()) {
+            val keys = entry.group.map { it.uri.toString() }.toSet()
+            val all = keys.all { it in selected }
+            val some = keys.any { it in selected }
+            CircleTriCheckbox(
+                state = when {
+                    all -> ToggleableState.On
+                    some -> ToggleableState.Indeterminate
+                    else -> ToggleableState.Off
+                },
+                onClick = { entry.onToggleGroup?.invoke(!all) },
+                contentDescription = "全选${entry.title}"
+            )
+        }
+    }
+}
+
+/** 列表行：网格看「是哪张」，列表看「为什么 / 坐标是多少」 */
+@Composable
+private fun LocListRow(
+    row: LocationDisplayRepair.HealthRow,
+    checked: Boolean,
+    selectable: Boolean,
+    showDivider: Boolean,
+    onToggle: () -> Unit
+) {
+    val resolver = LocalContext.current.contentResolver
+    val badge = badgeSpecFor(row.classification)
+    val coords = row.probe.best
+    val source = when {
+        row.probe.exif != null -> "EXIF"
+        row.probe.xmp != null -> "XMP"
+        else -> "视频段"
+    }
+    val meta = when {
+        row.probe.unreadable -> "文件读取失败"
+        coords != null -> String.format(Locale.US, "%.5f, %.5f · %s", coords.first, coords.second, source)
+        else -> "源文件未记录坐标"
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(
+                if (selectable) Modifier.toggleable(
+                    value = checked, role = Role.Checkbox, onValueChange = { onToggle() })
+                else Modifier
+            )
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(42.dp).clip(continuousShape(11.dp))) {
+            MediaThumbnail(row.uri, resolver, Modifier.fillMaxSize())
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                row.name,
+                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+            Text(
+                meta,
+                style = TextStyle(fontSize = 11.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+        if (badge.text.isNotEmpty()) {
+            Box(
+                Modifier
+                    .clip(continuousShape(DesignTokens.CornerBadgeRadius))
+                    .background(badge.bg.copy(alpha = 0.88f))
+                    .padding(
+                        horizontal = DesignTokens.CornerBadgeHPadding,
+                        vertical = DesignTokens.CornerBadgeVPadding)
+            ) {
+                Text(
+                    badge.text,
+                    fontSize = DesignTokens.CornerBadgeFontSize,
+                    lineHeight = DesignTokens.CornerBadgeLineHeight,
+                    color = badge.fg
+                )
+            }
+        }
+        if (selectable) {
+            Spacer(Modifier.width(8.dp))
+            CircleTriCheckbox(
+                state = if (checked) ToggleableState.On else ToggleableState.Off,
+                onClick = null
+            )
+        }
+    }
+    if (showDivider) GlassDivider(startInset = 58.dp)
+}
+
+private data class GeoPoint(val lat: Double, val lon: Double)
+private data class MapCluster(
+    val lat: Double, val lon: Double, val count: Int, val fx: Float, val fy: Float
+)
+private data class PinLayout(val clusters: List<MapCluster>, val metersPerBar: Double)
+
+/**
+ * 把坐标投影到画布里：等距圆柱投影（经度乘 cos(纬度) 校正横纵比例），
+ * 自动取景到最大跨度，再按屏幕 26dp 网格吸附聚类。
+ * 没有底图（不联网是产品承诺），所以只交代「几张、相距多远」，点图钉交给系统地图。
+ */
+private fun layoutPins(
+    points: List<GeoPoint>, w: Float, h: Float, pad: Float, bottomPad: Float,
+    cell: Float, barPx: Float
+): PinLayout {
+    val lat0 = points.map { it.lat }.average()
+    val cosLat = cos(Math.toRadians(lat0)).coerceAtLeast(0.05)
+    val xs = points.map { it.lon * cosLat }
+    val ys = points.map { it.lat }
+    var minX = xs.min()
+    var maxX = xs.max()
+    var minY = ys.min()
+    var maxY = ys.max()
+    // 最小跨度 ≈ 120m：同一地点的多张照片不该被放大成「一屏一个点」而失去尺度感
+    val minSpanX = 120.0 / (111320.0 * cosLat)
+    val minSpanY = 120.0 / 110540.0
+    if (maxX - minX < minSpanX) {
+        val c = (minX + maxX) / 2
+        minX = c - minSpanX / 2
+        maxX = c + minSpanX / 2
+    }
+    if (maxY - minY < minSpanY) {
+        val c = (minY + maxY) / 2
+        minY = c - minSpanY / 2
+        maxY = c + minSpanY / 2
+    }
+    // 底部预留比例尺/说明带：图钉永远不落在文字上（手机上两者一挤就糊成一片）
+    val availW = (w - 2 * pad).coerceAtLeast(1f)
+    val availH = (h - 2 * pad - bottomPad).coerceAtLeast(1f)
+    val scale = min(availW / (maxX - minX).toFloat(), availH / (maxY - minY).toFloat())
+    val cx = (minX + maxX) / 2
+    val cy = (minY + maxY) / 2
+    val yCenter = pad + availH / 2f
+    val projected = points.mapIndexed { i, p ->
+        Triple(p.lat, p.lon,
+            ((xs[i] - cx) * scale).toFloat() + w / 2 to
+                ((cy - ys[i]) * scale).toFloat() + yCenter)
+    }
+    // 邻域聚类（不是网格吸附）：相距不到一个 26dp 格的点必须合成一颗图钉，
+    // 否则同一地点的两三张会画成一团互相盖住的圆点，既看不出数量也点不准
+    val groups = mutableListOf<MutableList<Triple<Double, Double, Pair<Float, Float>>>>()
+    projected.forEach { p ->
+        val group = groups.firstOrNull { g ->
+            g.any { q -> hypot(q.third.first - p.third.first, q.third.second - p.third.second) < cell }
+        }
+        if (group != null) group.add(p) else groups.add(mutableListOf(p))
+    }
+    val clusters = groups.map { g ->
+        MapCluster(
+            lat = g.map { it.first }.average(),
+            lon = g.map { it.second }.average(),
+            count = g.size,
+            fx = (g.map { it.third.first }.average().toFloat() / w).coerceIn(0f, 1f),
+            fy = (g.map { it.third.second }.average().toFloat() / h).coerceIn(0f, 1f)
+        )
+    }
+    val metersPerPx = 111320.0 * cosLat / scale
+    return PinLayout(clusters, metersPerPx * barPx)
+}
+
+private fun formatDistance(meters: Double): String =
+    if (meters >= 1000.0) "约 %.1f km".format(Locale.US, meters / 1000.0)
+    else "约 %d m".format(Locale.US, meters.roundToInt())
+
+private fun openInMaps(context: android.content.Context, lat: Double, lng: Double, label: String): Boolean =
+    try {
+        val uri = Uri.parse("geo:$lat,$lng?q=" + Uri.encode("$lat,$lng($label)"))
+        context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+/** 视图切换图标：画目标形态（网格模式显示列表，列表模式显示网格），不引扩展图标库 */
+@Composable
+private fun ViewModeGlyph(listMode: Boolean) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(Modifier.size(16.dp)) {
+        val stroke = 1.7.dp.toPx()
+        if (listMode) {
+            val gap = 1.6.dp.toPx()
+            val cellW = (size.width - gap) / 2f
+            val cellH = (size.height - gap) / 2f
+            val r = 1.4.dp.toPx()
+            for (row in 0..1) for (col in 0..1) {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(col * (cellW + gap), row * (cellH + gap)),
+                    size = androidx.compose.ui.geometry.Size(cellW, cellH),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(stroke)
+                )
+            }
+        } else {
+            val y = listOf(0.2f, 0.5f, 0.8f).map { it * size.height }
+            y.forEach {
+                drawLine(
+                    color = color, start = Offset(0f, it), end = Offset(size.width, it),
+                    strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+            }
+        }
+    }
+}
+
+/** 位置分布卡：标题行 + 投影画布（图钉可点，交给系统地图）+ 比例尺与离线说明 */
+@Composable
+private fun LocationMapCard(
+    rows: List<LocationDisplayRepair.HealthRow>,
+    onOpenPoint: (Double, Double, String) -> Unit
+) {
+    val points = remember(rows) {
+        rows.mapNotNull { r -> r.probe.best?.let { GeoPoint(it.first, it.second) } }
+    }
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = if (primary.luminance() > 0.42f) MaterialTheme.colorScheme.onPrimary
+    else Color.White
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    GlassCard(
+        radius = DesignTokens.CardRadius,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "位置分布",
+                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (points.isEmpty()) "暂无可读坐标" else "${points.size} / ${rows.size} 张可定位",
+                fontSize = 11.sp,
+                color = muted,
+                modifier = Modifier.weight(1f)
+            )
+            if (points.isNotEmpty()) {
+                Text(
+                    "在地图中打开",
+                    fontSize = 13.sp,
+                    color = primary,
+                    modifier = Modifier
+                        .clip(continuousShape(8.dp))
+                        .clickable {
+                            onOpenPoint(
+                                points.map { it.lat }.average(),
+                                points.map { it.lon }.average(),
+                                "照片位置"
+                            )
+                        }
+                        .padding(vertical = 8.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (points.isEmpty()) {
+            Text(
+                "源照片拍摄时没有记录坐标，无法定位到地图上。",
+                fontSize = 11.sp,
+                color = muted
+            )
+        } else {
+            val density = LocalDensity.current
+            val barWidth = 44.dp
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxWidth()
+                    .height(132.dp)
+                    .clip(continuousShape(16.dp))
+                    .background(
+                        Brush.linearGradient(listOf(
+                            primary.copy(alpha = 0.07f),
+                            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.05f)
+                        ))
+                    )
+            ) {
+                val wPx = constraints.maxWidth.toFloat()
+                val hPx = constraints.maxHeight.toFloat()
+                val padPx = with(density) { 18.dp.toPx() }
+                val cellPx = with(density) { 26.dp.toPx() }
+                val barPx = with(density) { barWidth.toPx() }
+                val bottomPadPx = with(density) { 26.dp.toPx() }
+                val layout = remember(points, wPx, hPx) {
+                    layoutPins(points, wPx, hPx, padPx, bottomPadPx, cellPx, barPx)
+                }
+                val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+                Canvas(Modifier.fillMaxSize()) {
+                    val step = cellPx * 1.25f
+                    var x = step
+                    while (x < size.width) {
+                        drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1f)
+                        x += step
+                    }
+                    var y = step
+                    while (y < size.height) {
+                        drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1f)
+                        y += step
+                    }
+                }
+                layout.clusters.forEach { c ->
+                    val dot = if (c.count > 1) 22.dp else 16.dp
+                    Box(
+                        Modifier
+                            .offset(
+                                x = maxWidth * c.fx - dot / 2,
+                                y = maxHeight * c.fy - dot / 2
+                            )
+                            .size(dot)
+                            .clip(CircleShape)
+                            .background(primary)
+                            .border(2.dp, Color.White.copy(alpha = 0.9f), CircleShape)
+                            .clickable {
+                                onOpenPoint(
+                                    c.lat, c.lon,
+                                    if (c.count > 1) "${c.count} 张照片" else "照片位置"
+                                )
+                            }
+                            .semantics {
+                                contentDescription = if (c.count > 1)
+                                    "${c.count} 张照片，点按在地图中查看"
+                                else "照片位置，点按在地图中查看"
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (c.count > 1) {
+                            Text(
+                                "${c.count}",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = onPrimary
+                            )
+                        }
+                    }
+                }
+                Row(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 12.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .width(barWidth)
+                            .height(2.dp)
+                            .background(muted.copy(alpha = 0.55f))
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(formatDistance(layout.metersPerBar), fontSize = 10.sp, color = muted)
+                }
+                Text(
+                    "离线示意 · 点图钉看地图",
+                    fontSize = 10.sp,
+                    color = muted.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 12.dp, bottom = 10.dp)
+                )
             }
         }
     }
