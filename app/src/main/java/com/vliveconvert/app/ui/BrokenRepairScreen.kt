@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -238,7 +239,10 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.30f),
-                            modifier = Modifier.size(22.dp)
+                            // 与正常态 GlassIconButton(size=38.dp) 同一字形尺寸（38×0.45），
+                            // 否则进「合并中」时返回箭头会肉眼可见地跳一下变大
+                            modifier = Modifier.size(38.dp * 0.45f)
+                                .opticalCenter(Icons.AutoMirrored.Filled.ArrowBack, 38.dp * 0.45f)
                         )
                     }
                 } else {
@@ -280,7 +284,7 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
             ) {
                 Spacer(Modifier.height(10.dp))
                 GlassCard(radius = DesignTokens.CardRadius,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+                    contentPadding = PaddingValues(DesignTokens.CardContentPadding)) {
                     Text(
                         buildAnnotatedString {
                             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
@@ -321,6 +325,8 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                             fontSize = DesignTokens.ToolRowText,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        // 与找回位置页同一组元素的间距一致（那边是 10dp）
+                        Spacer(Modifier.width(10.dp))
                         InlineTextButton(
                             text = if (allSelected) "取消全选" else "全选",
                             contentColor = MaterialTheme.colorScheme.primary,
@@ -384,7 +390,11 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                                     Text(
                                         "正在检查相机目录 ${scanProgress.first}/${scanProgress.second}",
                                         style = TextStyle(fontSize = 12.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        // 换行后第二行起仍要居中：Text 不 fillMaxWidth 时
+                                        // textAlign 不起作用，会变成左对齐的 ragged-right
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textAlign = TextAlign.Center
                                     )
                                 }
                             }

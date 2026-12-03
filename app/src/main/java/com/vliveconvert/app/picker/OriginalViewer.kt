@@ -316,7 +316,9 @@ internal fun OriginalViewer(
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             radius = 28.dp,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            // 与选择器顶栏同一套内留白（16/8）：此前这里用 12dp，
+            // 同一个「液态玻璃顶栏」在两页的关闭按钮左缘差 4dp
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 GlassIconButton(

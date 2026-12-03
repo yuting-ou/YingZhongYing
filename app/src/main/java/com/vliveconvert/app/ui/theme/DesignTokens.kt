@@ -21,6 +21,13 @@ object DesignTokens {
     val ScreenHMargin = 16.dp
     /** 内容卡片圆角（GlassCard 默认） */
     val CardRadius = 24.dp
+    /**
+     * 顶层内容卡片的内留白（全应用统一 16dp）。
+     * 此前各页各写各的：关于页 16 / 找回位置 16 / 权限页 18 / 破损说明卡 vertical 14
+     * ——同一族卡片「呼吸感」不一致。这里收口成一个 token，
+     * 嵌套卡（Dock 按钮、弹窗、紧凑说明条）仍用各自的组件专属值。
+     */
+    val CardContentPadding = 16.dp
     /** 浮动 Dock 圆角（HazeGlassCard） */
     val DockRadius = 28.dp
     /** Dock 内边距 */

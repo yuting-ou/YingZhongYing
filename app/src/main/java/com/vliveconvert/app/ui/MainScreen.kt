@@ -232,11 +232,13 @@ fun MainScreen(
                 Notice("未授予「位置」权限，转换会丢失 GPS 地点信息",
                     "去授权", statusColors.warning, Icons.Filled.LocationOn, onGrantLocation))
             if (reconvertCount > 0 && !isConverting) add(
-                Notice("$reconvertCount 张照片缺位置信息，授权后可找回",
+                // 文案压到一行：动作「重新转换」已经说明了后续，不必再写「授权后可找回」
+                Notice("$reconvertCount 张照片缺位置信息",
                     "重新转换", MaterialTheme.colorScheme.tertiary,
                     Icons.Filled.Refresh, onReconvertLostGps))
             if (pendingRestoreCount > 0) add(
-                Notice("已删除的原图可恢复（$pendingRestoreCount 项，30 天内）",
+                // 同上：保留「30 天内」这个期限，行内一行放得下
+                Notice("$pendingRestoreCount 项原图 30 天内可恢复",
                     "恢复", MaterialTheme.colorScheme.primary,
                     Icons.Filled.Delete, onRestoreOriginals))
         }
@@ -255,7 +257,8 @@ fun MainScreen(
                     ) {
                         GlassIconTile(34.dp, notice.accent) {
                             Icon(notice.icon, null, tint = notice.accent,
-                                modifier = Modifier.size(18.dp))
+                                modifier = Modifier.size(18.dp)
+                                    .opticalCenter(notice.icon, 18.dp))
                         }
                         Spacer(Modifier.width(12.dp))
                         Text(
@@ -316,7 +319,9 @@ fun MainScreen(
                         text,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        // 两行：输出目录等信息一行放不下时换行，不要把「（输出目录：DCIM/…」
+                        // 截成半句——那比多一行更让人以为应用出问题
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
@@ -579,11 +584,6 @@ private fun StatusCapsule(
         modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .shadow(
-                16.dp, RoundedCornerShape(26.dp), clip = false,
-                ambientColor = Color.Black.copy(alpha = if (dark) 0.42f else 0.16f),
-                spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.09f)
-            )
     ) {
         LiquidGlassBox(
             modifier = Modifier
@@ -591,13 +591,16 @@ private fun StatusCapsule(
                 .clip(continuousShape(26.dp)),
             radius = 26.dp,
             optics = LiquidGlassOptics(
-                strength = 44.dp, chroma = 9.dp, band = 30.dp, blur = 0.8.dp,
-                edgeWidth = 1.3.dp, edgeOpacity = 1f, light = 0.55f,
+                // 与底栏同一套材质：参考表标定（折射带 60 / 强度 48 / 色散开）
+                strength = 48.dp, chroma = 12.dp, band = 60.dp, blur = 0.8.dp,
+                edgeWidth = 1.4.dp, edgeOpacity = 1f,
                 tint = if (dark) 0.14f else 0.06f
             ),
             tintColor = if (dark) Color(0xFF2A2C34) else Color.White,
             surfaceAlpha = if (dark) 0.14f else 0.08f,
-            blurRadius = 48.dp
+            // 胶囊压在列表缩略图上：6dp 是「看得见缩略图轮廓、读不出字」的下限。
+            // 原来的 48dp 是一层厚奶雾，和底栏完全不是一个材质。
+            blurRadius = 6.dp
         ) {
             Box(Modifier.matchParentSize().background(scrim))
             Column(content = content)
@@ -808,7 +811,7 @@ private fun EmptyState(onAdd: () -> Unit) {
                 Icon(Icons.Filled.PlayArrow, null,
                     tint = if (primary.luminance() > 0.42f)
                         MaterialTheme.colorScheme.onPrimary else Color.White,
-                    modifier = Modifier.size(25.dp))
+                    modifier = Modifier.size(25.dp).opticalCenter(Icons.Filled.PlayArrow, 25.dp))
             }
         }
         Spacer(Modifier.height(26.dp))
@@ -1015,6 +1018,19 @@ private fun ConvertItemRow(
     // 转换中跟随主题主色（莫奈取色）；固定蓝会在动态取色下与其他强调色脱节
     val busyColor = MaterialTheme.colorScheme.primary
     val statusColor = convertStatusColor(ci)
+    // 行尾控制按钮越多，名字可用宽度越窄 → 名字的字符预算相应收紧。
+    // 实测（15sp Medium 渲染）：拉丁字符约 7dp/字符，省略号约 15dp（宽一倍）。
+    // 行内容可用 246dp（行宽 304 − 缩略图 46 − 间距 12）；行尾控制各占：
+    // 移除/分享图标 28+8=36dp、「重转」胶囊 44+8=52dp。
+    // 于是「只有移除」的行放得下 23 字符的相机名（不触发省略，与改动前一致），
+    // 三个控制同现时只剩约 107dp —— 尾部时间戳必须保住。
+    val trailingDp = (if (lostGps) 52 else 0) +
+        (if (ci.done && !ci.failed && ci.outUri != null) 36 else 0) +
+        (if (!busy) 36 else 0)
+    val nameBudget = ((246 - trailingDp - 8) / 7f / LocalDensity.current.fontScale)
+        .toInt().coerceAtLeast(8)
+    val displayName = compactMiddle(ci.item.name, nameBudget)
+    val statusLine = compactStatus(ci.status)
     val hapticView = LocalView.current
     val shakeX = rememberFailureShake(ci.item.key, ci.failed)
     // 左滑移除：阈值 60% + 撤销条（逻辑不变）
@@ -1115,14 +1131,15 @@ private fun ConvertItemRow(
                     ) {
                         Icon(Icons.Filled.PlayArrow, null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(9.dp))
+                            modifier = Modifier.size(9.dp)
+                                .opticalCenter(Icons.Filled.PlayArrow, 9.dp))
                     }
                 }
                 Spacer(Modifier.width(12.dp))
 
                 Column(Modifier.weight(1f)) {
                     Text(
-                        ci.item.name,
+                        displayName,
                         style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium,
                             color = main),
                         maxLines = 1,
@@ -1130,7 +1147,7 @@ private fun ConvertItemRow(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        ci.status,
+                        statusLine,
                         style = TextStyle(fontSize = 12.sp, color = statusColor),
                         maxLines = if (busy) 1 else 2,
                         overflow = TextOverflow.Ellipsis
@@ -1175,6 +1192,7 @@ private fun ConvertItemRow(
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(14.dp)
+                                .opticalCenter(Icons.Filled.Share, 14.dp)
                         )
                     }
                     Spacer(Modifier.width(8.dp))
@@ -1317,7 +1335,7 @@ private fun ConvertItemGridCard(
         )
         if (busy) {
             Text(
-                ci.status,
+                compactStatus(ci.status),
                 style = TextStyle(fontSize = 10.sp, color = statusColor),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1325,7 +1343,8 @@ private fun ConvertItemGridCard(
             )
         } else {
             AnimatedContent(
-                targetState = ci.status,
+                // 网格卡与列表行同一口径：输出目录是全局信息，不在每张卡片上重复
+                targetState = compactStatus(ci.status),
                 transitionSpec = {
                     if (reduceMotion) {
                         fadeIn(snap()) togetherWith fadeOut(snap())
@@ -1380,6 +1399,33 @@ private fun CompletionBadge() {
 /** 转换中的项目不显示移除按钮 */
 private fun isBusyStatus(status: String): Boolean =
     status.startsWith("转换中") || status.startsWith("重新转换中")
+
+/**
+ * 文件名**中间**省略：保住尾段（时间戳/帧序）。
+ * 相机名 IMG_20260831_134432.jpg 的区分信息在尾部（134432），
+ * 从尾部截断会正好把它切掉，只剩一串看不出差别的「IMG_20260831_…」。
+ *
+ * 省略号比拉丁字符宽（15sp 下约 15dp vs 7dp），所以尾部留 maxChars-6。
+ */
+private fun compactMiddle(name: String, maxChars: Int): String = when {
+    name.length <= maxChars -> name
+    maxChars <= 6 -> name.takeLast(maxChars)
+    else -> name.take(3) + "…" + name.takeLast(maxChars - 6)
+}
+
+/**
+ * 「完成：已导出到 DCIM/Camera」→「完成」。
+ * 输出目录是**全局**信息（底部胶囊里已经写着），每行再重复一遍全是噪声；
+ * 但带后缀说明的其它状态（「完成：已导出到输出目录，可用「移到相机」移入相册」）
+ * **必须保留**——那是给旧队列的迁移提示，压掉等于把功能藏起来。
+ *
+ * 路径只认 ASCII 路径字符：`\S` 在 Java 正则里连中文都匹配，
+ * 用它会把上面那种带中文后缀的状态一并吃掉。
+ */
+private val EXPORT_ONLY_STATUS = Regex("^完成：已导出到\\s*[A-Za-z0-9_./-]+$")
+
+private fun compactStatus(status: String): String =
+    if (EXPORT_ONLY_STATUS.matches(status)) "完成" else status
 
 /**
  * 主界面顶部的一条提示。

@@ -132,7 +132,7 @@ fun AboutScreen(
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 radius = 24.dp,
-                contentPadding = PaddingValues(16.dp)
+                contentPadding = PaddingValues(DesignTokens.CardContentPadding)
             ) {
                 Text(
                     "本应用是 brovast/VLiveConvert 的修改版，依据 GNU 通用公共许可证第 3 版" +
@@ -159,7 +159,7 @@ fun AboutScreen(
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 radius = 24.dp,
-                contentPadding = PaddingValues(16.dp)
+                contentPadding = PaddingValues(DesignTokens.CardContentPadding)
             ) {
                 Text("原始项目",
                     style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
@@ -217,13 +217,15 @@ fun AboutScreen(
             Text(
                 "GNU 通用公共许可证 第 3 版（完整文本）",
                 style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface)
+                    color = MaterialTheme.colorScheme.onSurface),
+                // 与所辖正文左缘对齐（正文在卡片内缩进 16dp）
+                modifier = Modifier.padding(start = 16.dp)
             )
             Spacer(Modifier.height(8.dp))
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 radius = 24.dp,
-                contentPadding = PaddingValues(16.dp)
+                contentPadding = PaddingValues(DesignTokens.CardContentPadding)
             ) {
                 StateCrossfade(
                     targetState = licenseText != null,
@@ -247,13 +249,15 @@ fun AboutScreen(
             Text(
                 "Haze / Backdrop · Apache License 2.0（完整文本）",
                 style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface)
+                    color = MaterialTheme.colorScheme.onSurface),
+                // 与所辖正文左缘对齐（正文在卡片内缩进 16dp）
+                modifier = Modifier.padding(start = 16.dp)
             )
             Spacer(Modifier.height(8.dp))
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 radius = 24.dp,
-                contentPadding = PaddingValues(16.dp)
+                contentPadding = PaddingValues(DesignTokens.CardContentPadding)
             ) {
                 StateCrossfade(
                     targetState = apacheText != null,
@@ -287,8 +291,10 @@ private fun LicenseLink(url: String, onClick: () -> Unit) {
             .heightIn(min = 48.dp)
             .clip(continuousShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
-        contentAlignment = Alignment.CenterStart
+            .padding(top = 4.dp, bottom = 6.dp),
+        // 顶对齐而非居中：48dp 盒居中会让链接与其标题的间距比另一组大，
+        // 两组的分组感不一致；顶对齐后下方余量仍可点
+        contentAlignment = Alignment.TopStart
     ) {
         Text(
             url,

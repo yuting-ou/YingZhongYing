@@ -458,7 +458,10 @@ fun ThemedSnackbar(
         hazeState = rememberGlassHazeState(),
         modifier = modifier.fillMaxWidth(),
         radius = 20.dp,
-        contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 5.dp, bottom = 5.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+        // 撤销条浮在主界面**文字列表**上：模糊要比默认的 6dp 更重，
+        // 否则底下的行文字会透上来跟「撤销」抢读
+        blurRadiusOverride = 14.dp
     ) {
         Row(
             Modifier

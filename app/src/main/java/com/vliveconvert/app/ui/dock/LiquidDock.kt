@@ -228,9 +228,13 @@ internal fun LiquidDock(
                 .align(Alignment.BottomCenter),
             radius = dockHeight / 2,
             optics = LiquidGlassOptics(
-                strength = 38.dp, chroma = 8.dp, band = 32.dp,
+                // 参考表标定：折射带 60（弯得深）、强度 48（弯得狠）、色散开
+                strength = 48.dp, chroma = 12.dp, band = 60.dp,
                 tint = if (isDarkGlass()) 0.16f else 0.12f
-            )
+            ),
+            // 底栏压在文字列表上：4dp 是「字形轮廓看不清、但折射感还在」的下限。
+            // 走默认的 1.5dp 会让列表标题透上来（液态但脏），走旧的 10~14dp 又变回毛玻璃。
+            blurRadius = 4.dp
         )
 
         // ② 三槽内容（手势在内容层，透镜浮在上面不拦截触摸）
@@ -424,28 +428,23 @@ private fun BoxScope.LensOverlay(
     val topDp = with(density) { topPx.toDp() }
     val rowWidthDp = with(density) { rowWidthPx.toDp() }
 
-    // 玻璃本体（折射/高光/阴影）
+    // 玻璃本体（折射/高光/内阴影）
     LiquidGlassBox(
         modifier = Modifier
             .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
             .size(w, h)
             .zIndex(2f)
-            .shadow(
-                14.dp, CircleShape, clip = false,
-                ambientColor = Color.Black.copy(alpha = if (dark) 0.46f else 0.24f),
-                spotColor = Color.Black.copy(alpha = if (dark) 0.34f else 0.16f)
-            )
             .clip(CircleShape)
             .graphicsLayer { alpha = amount }
             .clearAndSetSemantics {},
         radius = h / 2,
         optics = LiquidGlassOptics(
-            strength = 60.dp, chroma = 10.dp, band = 44.dp, blur = 0.6.dp,
-            edgeWidth = 1.6.dp, edgeOpacity = 1f, light = 0.58f,
+            // 透镜是放大镜：折射带与强度按参考表拉满，模糊几乎为 0（要的是锐利放大）。
+            // 真正的「放大」由下方那份 1.18× 底栏副本完成，玻璃本体只负责弯折与色散。
+            strength = 48.dp, chroma = 12.dp, band = 60.dp, blur = 0.6.dp,
+            edgeWidth = 1.6.dp, edgeOpacity = 1f,
             tint = if (dark) 0.12f else 0.06f
         ),
-        magnification = 1.10f,
-        alpha = amount,
         tintColor = if (dark) Color(0xFF353946) else Color(0xFFFFFFFF),
         surfaceAlpha = if (dark) 0.10f else 0.05f
     )

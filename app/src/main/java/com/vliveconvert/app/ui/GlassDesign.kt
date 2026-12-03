@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -91,12 +93,15 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
@@ -112,7 +117,6 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
-import com.kyant.backdrop.shadow.Shadow
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -190,9 +194,9 @@ fun Modifier.glassWallpaper(): Modifier {
 fun Modifier.glassSurface(radius: Dp = 26.dp): Modifier {
     val dark = isDarkGlass()
     val shape = continuousShape(radius)
-    // 阴影与描边用圆角矩形凸轮廓：Generic Path 会让 Compose 把阴影/描边缓存成整卡
-    // 尺寸位图，超高卡片（整页许可证）直接 OOM；18dp 模糊/1dp 描边下与 squircle 视觉
-    // 无异。真正的圆角轮廓（裁剪）仍用 continuousShape，保证 squircle 剪影。
+    // 描边用圆角矩形凸轮廓：Generic Path 会让 Compose 把描边缓存成整卡尺寸位图，
+    // 超高卡片（整页许可证）直接 OOM；1dp 描边下与 squircle 视觉无异。
+    // 真正的圆角轮廓（裁剪）仍用 continuousShape，保证 squircle 剪影。
     val shadowShape = RoundedCornerShape(radius)
     val base = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
     val fillTop = base.copy(alpha = if (dark) 0.68f else 0.60f)
@@ -200,9 +204,9 @@ fun Modifier.glassSurface(radius: Dp = 26.dp): Modifier {
     val edgeTop = Color.White.copy(alpha = if (dark) 0.26f else 0.95f)
     val edgeBottom = Color.White.copy(alpha = if (dark) 0.06f else 0.26f)
     return this
-        .shadow(18.dp, shadowShape, clip = false,
-            ambientColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.16f),
-            spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.12f))
+        // 不加外投影：参考表明确「阴影不要加，加了显脏」。
+        // 玻璃件的边缘靠 1dp 亮边 + 渐变底立住，不靠投影——浮在浅色壁纸上时
+        // 18dp 投影会糊成一片灰影，那正是「毛玻璃塑料感」的来源。
         .clip(shape)
         .background(Brush.verticalGradient(listOf(fillTop, fillBottom)))
         .border(1.dp, Brush.verticalGradient(
@@ -332,11 +336,14 @@ fun HazeGlassCard(
     dense: Boolean = false,
     /** 浮动 Dock 专用：更深的边缘透镜 + 跟随触点的镜面高光（「更液态」） */
     liquid: Boolean = false,
+    /** 覆盖内部模糊半径：浮在**文字**上的浮层要压住底下的字（见 LensGlassCard）。
+     *  名字带 Override 是为了避开 Haze 效果 DSL 里同名的 blurRadius 变量。 */
+    blurRadiusOverride: Dp? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val backdrop = LocalGlassBackdrop.current
     if (backdrop != null && hazeAvailable()) {
-        LensGlassCard(backdrop, modifier, radius, contentPadding, dense, liquid, content)
+        LensGlassCard(backdrop, modifier, radius, contentPadding, dense, liquid, blurRadiusOverride, content)
         return
     }
     val hazeEnabled = hazeAvailable()
@@ -371,9 +378,8 @@ fun HazeGlassCard(
     val edgeBottom = Color.White.copy(alpha = if (dark) 0.06f else 0.26f)
     Box(
         modifier
-            .shadow(18.dp, shape, clip = false,
-                ambientColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.16f),
-                spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.12f))
+            // 回退路径也不加外投影：与硬件路径同一套观感
+            // （参考表：阴影不要加，加了显脏；体积感靠白膜 + 高光 + 描边）
             .clip(shape)
     ) {
         if (hazeEnabled) {
@@ -411,6 +417,7 @@ private fun LensGlassCard(
     contentPadding: PaddingValues,
     dense: Boolean,
     liquid: Boolean,
+    blurRadiusOverride: Dp?,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val dark = isDarkGlass()
@@ -421,20 +428,28 @@ private fun LensGlassCard(
     // 画质档位/滚动降成本：只缩放光学强度，默认(1,1)与旧观感完全一致
     val (blurScale, lensScale, chromaticOn) = glassOptics()
     // 液态 Dock：边缘透镜更深（折射高度/位移更大）、更清澈（模糊更少）、高光更锐
-    val blurRadius = when {
+    // 内部模糊：参考表 blur 1.2（>3 就变回毛玻璃）。
+    // 但本项目的玻璃浮在**文字**列表与弹窗上，字要靠模糊压住才不至于透出来抢读：
+    // - dense（弹窗，文字密集）保持 18dp：可读性优先
+    // - liquid（浮动件）4dp：液态
+    // - 其余（提示卡/列表卡，压在列表上）6dp：字形轮廓看不清，折射感还在
+    // 调用方也能用 blurRadius 覆盖——浮在文字上的短浮层（撤销条）需要更高的模糊
+    val blurRadius = (blurRadiusOverride ?: when {
         dense -> 18.dp
-        liquid -> 14.dp
-        else -> 18.dp
-    } * blurScale
+        liquid -> 4.dp
+        else -> 6.dp
+    }) * blurScale
+    // 折射带按参考表取 60（弯得深 = 厚玻璃）；弹窗保持浅一点，免得内容变形难读
     val refractionHeight = when {
         dense -> 24.dp
-        liquid -> 28.dp
-        else -> 22.dp
+        liquid -> 60.dp
+        else -> 56.dp
     } * lensScale
+    // 折射强度按参考表取 48（弯得狠，但不到「像厚透镜」的夸张档）
     val refractionAmount = when {
         dense -> 44.dp
-        liquid -> 52.dp
-        else -> 40.dp
+        liquid -> 48.dp
+        else -> 48.dp
     } * lensScale
     val highlight = if (dense) {
         Highlight.Plain.copy(width = 0.8.dp,
@@ -449,11 +464,8 @@ private fun LensGlassCard(
         offset = DpOffset(0.dp, 3.dp),
         color = Color.Black.copy(alpha = if (dark) 0.22f else 0.10f)
     )
-    val shadow = Shadow(
-        radius = if (dense) 28.dp else 20.dp,
-        offset = DpOffset(0.dp, if (dark) 10.dp else 8.dp),
-        color = Color.Black.copy(alpha = if (dark) 0.42f else 0.16f)
-    )
+    // 不设外投影：参考表明确「阴影不要加，加了显脏」。
+    // 体积感交给内阴影 + 折射带 + 细白边，浮在浅色壁纸上才不会糊出一片灰影。
     Box(
         modifier.drawBackdrop(
             backdrop = backdrop,
@@ -475,7 +487,6 @@ private fun LensGlassCard(
                 }
             },
             highlight = { highlight },
-            shadow = { shadow },
             innerShadow = { innerShadow },
             onDrawSurface = {
                 drawRect(base.copy(alpha = surfaceAlpha))
@@ -1040,6 +1051,77 @@ fun GlassCircle(
 }
 
 
+/**
+ * 图标的**光学重心**修正。
+ *
+ * Material 图标的字形边界框 ≠ 视觉重心：PlayArrow 的三角质量偏左、
+ * Check 偏右下、ArrowBack 的箭头偏左、LocationOn 的钉头偏下……
+ * 几何居中（Box 的 Alignment.Center）会让这些图标看着「歪」。
+ *
+ * 数值**由 `tools/measure_icon_optical.py` 离线量测得出**：离屏渲染纯图标条 →
+ * 按像素求墨迹的 alpha 加权质心 → 取质心修正的 5~7 成（封顶 8%）。
+ * 质心修正对三角类字形会过冲（PlayArrow 纯质心理论修正高达 16.7%），
+ * 所以打折取用；PlayArrow 实测 1.6% → 取 1.2%（经探针目视复核后略收）。
+ * 目视复核见 `IconOpticalDiagnosticTest` 的探针图
+ * （app/build/ui-shots/icon-optical.png：左＝几何居中，右＝修正后）。
+ *
+ * 按 **name 的最后一段**匹配而不是按对象、也不是整个 name：
+ * 页面用的是 `Icons.AutoMirrored.Filled.ArrowBack`，它的 name 是
+ * `"AutoMirrored.Filled.ArrowBack"`——按整个 name 或按对象都匹配不上，
+ * 返回箭头会**静默地拿到 0 偏移**（页面照常渲染，看不出异常）。
+ * 取最后一段后，普通与 AutoMirrored 两种变体都能命中。
+ *
+ * 正 = 右 / 上。没有收录的字形一律不偏移（偏了比不偏更糟）。
+ */
+private fun opticalShift(icon: ImageVector): Pair<Float, Float> =
+    when (icon.name.substringAfterLast('.')) {
+    "PlayArrow" -> 0.012f to 0f       // 质心偏左 1.6% → 右移
+    "Check" -> -0.003f to -0.019f      // 质心偏右下 → 左上
+    "ArrowBack" -> 0.026f to 0f       // 质心偏左 5.3% → 右移
+    "ArrowForward" -> -0.026f to 0f   // 与 ArrowBack 镜像：箭头在右 → 左移
+    "LocationOn" -> 0f to 0.026f       // 质心偏下 5.3% → 上移
+    "Delete" -> 0f to -0.007f          // 质心偏下 1.3% → 上移
+    "Refresh" -> -0.008f to 0.013f     // 质心偏右下 → 左上
+    "Share" -> -0.029f to 0f           // 质心偏右 5.8% → 左移
+    // Close 实测居中（质心偏移 0.2%），不需要修正，故不入表——
+    // 表里只留「有修正量」的条目，避免读不到的假条目
+    else -> 0f to 0f
+}
+
+/**
+ * 图标按视觉重心微调的**物理**偏移量（dp）。
+ *
+ * 用物理量而不是相对量，是因为方向语义容易翻车：
+ * - `Modifier.offset` 走 `placeRelative`，RTL 下正 x 会物理左移；
+ * - AutoMirrored 字形（返回/前向箭头）在 RTL 下**整体镜像**，它的重心也跟着镜像。
+ * 两者叠加时很容易翻两次、又或一次都没翻。
+ * 所以这里直接给**物理**位移（由 graphicsLayer 的 translationX 施加），语义无歧义。
+ *
+ * RTL 规则只有一条：**镜像字形在 RTL 下把水平方向反过来**（字形翻了，重心也翻了）；
+ * 非镜像字形（PlayArrow / Check / LocationOn…）在 RTL 下字形不变，物理偏移方向也不变。
+ * 应用声明了 `android:supportsRtl="true"`，这条路径是真的会生效的。
+ */
+fun opticalOffset(icon: ImageVector, iconSize: Dp, ltr: Boolean = true): DpOffset {
+    val (dx, dy) = opticalShift(icon)
+    val mirrored = icon.name.startsWith("AutoMirrored.")
+    val x = if (mirrored && !ltr) -dx else dx
+    return DpOffset(iconSize * x, iconSize * dy)
+}
+
+/** 把图标按视觉重心微调：几何居中看着歪的那些用它补正。 */
+@Composable
+fun Modifier.opticalCenter(icon: ImageVector, iconSize: Dp): Modifier {
+    val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val off = opticalOffset(icon, iconSize, ltr)
+    val density = LocalDensity.current
+    val dx = with(density) { off.x.toPx() }
+    val dy = with(density) { off.y.toPx() }
+    // absoluteOffset：Compose 自带的**物理**位移（忽略布局方向），且是纯布局修饰符，
+    // 不建渲染层——长列表里每个图标一个 LayerGraphicsLayer 会累积成百上千个节点。
+    // 命中区随偏移一起移动，点击位置与视觉一致。
+    return this.absoluteOffset(x = off.x, y = off.y)
+}
+
 /** 玻璃图标按钮（返回、齿轮、添加）：方圆角磁贴，与卡片圆角同语言 */
 @Composable
 fun GlassIconButton(
@@ -1055,8 +1137,9 @@ fun GlassIconButton(
         contentDescription = contentDescription
     ) {
         // 描述挂在 48dp 触控代理上，内层图标置 null 避免读屏重复播报
+        val iconSize = size * 0.45f
         Icon(icon, contentDescription = null, tint = tint,
-            modifier = Modifier.size(size * 0.45f))
+            modifier = Modifier.size(iconSize).opticalCenter(icon, iconSize))
     }
 }
 

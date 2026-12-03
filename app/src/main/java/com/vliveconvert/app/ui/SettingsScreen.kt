@@ -434,7 +434,8 @@ internal fun SettingsScreen(
 
 @Composable
 private fun SettingsSection(title: String) {
-    Spacer(Modifier.height(24.dp))
+    // 与其它页的「卡片底 → 分段头」间距一致（此前这里是裸 24dp，另两页用 SectionTop=16dp）
+    Spacer(Modifier.height(DesignTokens.SectionTop))
     Row(
         // start = 0：短横线要和卡片左缘同一条竖线（此前 12dp 缩进让它悬在卡片外侧一格）
         Modifier.padding(start = 0.dp, bottom = 8.dp),
@@ -442,7 +443,7 @@ private fun SettingsSection(title: String) {
     ) {
         Box(
             Modifier
-                .width(16.dp)
+                .width(12.dp)
                 .height(3.dp)
                 .clip(CircleShape)
                 .background(
@@ -451,7 +452,9 @@ private fun SettingsSection(title: String) {
                     )
                 )
         )
-        Spacer(Modifier.width(7.dp))
+        // 短横线 12 + 间距 4 = 16dp：标题左缘落到 16 + 16 = 32dp，
+        // 与卡片内容左缘（卡片 16 + 内留白 16）严格同线
+        Spacer(Modifier.width(4.dp))
         Text(title, style = glassSectionLabelStyle(),
             modifier = Modifier.semantics { heading() })
     }
@@ -510,7 +513,7 @@ private fun SettingsCard(modifier: Modifier = Modifier, content: @Composable Col
                 )
             )
         )
-        Column(Modifier.padding(14.dp), content = content)
+        Column(Modifier.padding(DesignTokens.CardContentPadding), content = content)
     }
 }
 
@@ -538,7 +541,8 @@ private fun SettingsPair(
 @Composable
 private fun SettingsGlyph(icon: ImageVector, tint: Color) {
     GlassIconTile(size = 34.dp, tint = tint) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Icon(icon, contentDescription = null, tint = tint,
+            modifier = Modifier.size(18.dp).opticalCenter(icon, 18.dp))
     }
 }
 
@@ -562,7 +566,7 @@ private fun SettingsToolCard(
     val pressScale by rememberPressScale(interaction)
     SettingsCard(modifier
         .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
-        .clip(continuousShape(24.dp))
+        .clip(continuousShape(28.dp))
         .clickable(interactionSource = interaction, indication = LocalIndication.current,
             role = Role.Button, onClick = onClick)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -594,7 +598,7 @@ private fun SettingsToggleCard(
     val pressScale by rememberPressScale(interaction)
     SettingsCard(modifier
         .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
-        .clip(continuousShape(24.dp))
+        .clip(continuousShape(28.dp))
         .toggleable(value = checked, enabled = enabled, role = Role.Switch,
             interactionSource = interaction, indication = LocalIndication.current,
             onValueChange = onToggle)) {
@@ -618,7 +622,7 @@ private fun SettingsLinkCard(title: String, description: String, onClick: () -> 
     val pressScale by rememberPressScale(interaction)
     SettingsCard(Modifier
         .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
-        .clip(continuousShape(24.dp))
+        .clip(continuousShape(28.dp))
         .clickable(interactionSource = interaction, indication = LocalIndication.current,
             role = Role.Button, onClick = onClick)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

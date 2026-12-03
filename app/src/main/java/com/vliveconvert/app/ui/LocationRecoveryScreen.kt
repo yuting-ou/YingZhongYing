@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
@@ -345,7 +346,10 @@ fun LocationRecoveryScreen(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.30f),
-                        modifier = Modifier.size(22.dp)
+                        // 与正常态 GlassIconButton(size=38.dp) 同一字形尺寸（38×0.45），
+                        // 否则进「重建中」时返回箭头会肉眼可见地跳一下变大
+                        modifier = Modifier.size(38.dp * 0.45f)
+                            .opticalCenter(Icons.AutoMirrored.Filled.ArrowBack, 38.dp * 0.45f)
                     )
                 }
             } else {
@@ -381,10 +385,13 @@ fun LocationRecoveryScreen(
                     .padding(horizontal = DesignTokens.ScreenHMargin)
             ) {
                 Spacer(Modifier.height(10.dp))
-                GlassCard(radius = DesignTokens.CardRadius, contentPadding = PaddingValues(16.dp)) {
+                GlassCard(radius = DesignTokens.CardRadius,
+                    contentPadding = PaddingValues(DesignTokens.CardContentPadding)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.LocationOn, null,
-                            tint = statusColors.warning, modifier = Modifier.size(20.dp))
+                            tint = statusColors.warning,
+                            modifier = Modifier.size(20.dp)
+                                .opticalCenter(Icons.Filled.LocationOn, 20.dp))
                         Spacer(Modifier.width(10.dp))
                         Text(
                             "未授予「位置」权限，系统会在读取层抹掉照片坐标，无法做位置体检。",
@@ -496,7 +503,11 @@ fun LocationRecoveryScreen(
                             Text(
                                 "正在逐张体检（文件坐标 + 媒体库行坐标），已发现 ${scanProgress.third} 张",
                                 style = TextStyle(fontSize = 12.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                // 换行后第二行起仍要居中：Text 不 fillMaxWidth 时
+                                // textAlign 不起作用，会变成左对齐的 ragged-right
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
@@ -696,51 +707,6 @@ private fun badgeSpecFor(classification: LocationHealth.Classification): BadgeSp
             BadgeSpec("", Color.Transparent, Color.Transparent)
     }
 
-/** 分类分段头（选择器日期分段同款）：主标题 + 副文本 + 可选组全选圈（支持半选态） */
-@Composable
-private fun ClassificationHeader(
-    title: String,
-    subtitle: String,
-    group: List<LocationDisplayRepair.HealthRow>,
-    selected: Set<String>,
-    onToggleGroup: (Set<String>, Boolean) -> Unit
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(
-            start = 8.dp, top = DesignTokens.SectionTop, bottom = DesignTokens.SectionBottom),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                fontSize = DesignTokens.SectionTitle,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() }
-            )
-            Text(
-                subtitle,
-                fontSize = DesignTokens.SectionSub,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (group.isNotEmpty()) {
-            val keys = group.map { it.uri.toString() }.toSet()
-            val groupAll = keys.all { it in selected }
-            val groupSome = keys.any { it in selected }
-            CircleTriCheckbox(
-                state = when {
-                    groupAll -> ToggleableState.On
-                    groupSome -> ToggleableState.Indeterminate
-                    else -> ToggleableState.Off
-                },
-                onClick = { onToggleGroup(keys, !groupAll) },
-                contentDescription = "全选$title"
-            )
-        }
-    }
-}
-
 /**
  * 体检网格格子（选择器 GridCell 同款语言）：选中 0.86 中心缩放 + 12→16dp 圆角动画 +
  * 右上角弹簧勾选徽章 + 左下角实况点 + 右下角分类角标（与「已添加/已转」同槽位）。
@@ -873,7 +839,9 @@ private fun RecoveryGridCell(
                         MaterialTheme.colorScheme.onPrimary else Color.White
                     Icon(
                         Icons.Filled.Check, contentDescription = null,
-                        tint = checkTint, modifier = Modifier.size(14.dp)
+                        tint = checkTint,
+                        modifier = Modifier.size(14.dp)
+                            .opticalCenter(Icons.Filled.Check, 14.dp)
                     )
                 }
             }
@@ -972,8 +940,10 @@ private fun LocContentView(
 @Composable
 private fun LocSectionHeader(entry: LocEntry.Section, selected: Set<String>) {
     Row(
+        // 标题左缘 = 卡片 16 + 12 = 28dp，与它下面的网格内容左缘同线
+        // （此前 8.dp → 24dp，与网格 28dp、列表 32dp 三条竖线并存）
         Modifier.fillMaxWidth().padding(
-            start = 8.dp, top = DesignTokens.SectionTop, bottom = DesignTokens.SectionBottom),
+            start = 12.dp, top = DesignTokens.SectionTop, bottom = DesignTokens.SectionBottom),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -1019,6 +989,9 @@ private fun LocSectionHeader(entry: LocEntry.Section, selected: Set<String>) {
                     some -> ToggleableState.Indeterminate
                     else -> ToggleableState.Off
                 },
+                // 左移 1dp：26dp 视觉圆在 48dp 触摸盒内居中，
+                // 不补这 1dp 它的右缘比网格内容右缘差 1dp（选择器页用 offset(x=5.dp) 对齐）
+                modifier = Modifier.offset(x = (-1).dp),
                 onClick = { entry.onToggleGroup?.invoke(!all) },
                 contentDescription = "全选${entry.title}"
             )
@@ -1056,7 +1029,7 @@ private fun LocListRow(
                     value = checked, role = Role.Checkbox, onValueChange = { onToggle() })
                 else Modifier
             )
-            .padding(horizontal = 4.dp, vertical = 8.dp),
+            .padding(horizontal = 0.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(42.dp).clip(continuousShape(11.dp))) {
@@ -1102,7 +1075,7 @@ private fun LocListRow(
             )
         }
     }
-    if (showDivider) GlassDivider(startInset = 58.dp)
+    if (showDivider) GlassDivider(startInset = 52.dp)
 }
 
 private data class GeoPoint(val lat: Double, val lon: Double)
@@ -1235,7 +1208,7 @@ private fun LocationMapCard(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     GlassCard(
         radius = DesignTokens.CardRadius,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(DesignTokens.CardContentPadding),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1247,7 +1220,7 @@ private fun LocationMapCard(
             Spacer(Modifier.width(8.dp))
             Text(
                 if (points.isEmpty()) "暂无可读坐标" else "${points.size} / ${rows.size} 张可定位",
-                fontSize = 11.sp,
+                fontSize = DesignTokens.SectionSub,
                 color = muted,
                 modifier = Modifier.weight(1f)
             )
@@ -1273,7 +1246,7 @@ private fun LocationMapCard(
         if (points.isEmpty()) {
             Text(
                 "源照片拍摄时没有记录坐标，无法定位到地图上。",
-                fontSize = 11.sp,
+                fontSize = DesignTokens.SectionSub,
                 color = muted
             )
         } else {

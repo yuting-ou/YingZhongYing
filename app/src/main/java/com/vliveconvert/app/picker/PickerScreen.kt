@@ -62,8 +62,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenu
@@ -403,7 +401,10 @@ fun PickerScreen(
                         PickerContentState.NoAlbum -> GlassEmptyErrorState(
                             title = "没有可用相册",
                             description = "返回后重新进入选择器重试；若反复出现，请检查存储权限是否完整",
-                            modifier = Modifier.fillMaxSize().padding(top = headerHeight)
+                            // 四个空态用同一套上下留白：此前 NoAlbum 只补 top，
+                            // 与另外三个相差 (14+48)/2 = 31dp，切换时空态整块会跳
+                            modifier = Modifier.fillMaxSize()
+                                .padding(top = headerHeight + 14.dp, bottom = 48.dp)
                         )
                         PickerContentState.Error -> GlassEmptyErrorState(
                             title = "扫描相册失败",
@@ -476,7 +477,10 @@ fun PickerScreen(
             Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                .padding(
+                    start = DesignTokens.ScreenHMargin,
+                    end = DesignTokens.ScreenHMargin,
+                    top = 8.dp)
         ) {
             HazeGlassCard(
                 hazeState = hazeState,
@@ -508,7 +512,6 @@ fun PickerScreen(
                         val primary = MaterialTheme.colorScheme.primary
                         Box(
                             Modifier
-                                .heightIn(min = 48.dp)
                                 .clip(CircleShape)
                                 .shadow(10.dp, CircleShape, clip = false,
                                     ambientColor = primary.copy(alpha = 0.35f),
@@ -520,7 +523,11 @@ fun PickerScreen(
                                     if (selected.isEmpty()) emptyAddHint = true
                                     onConfirm(selected.toList())
                                 }
-                                .padding(horizontal = 18.dp, vertical = 8.dp),
+                                // 触控下限 48dp 用 minimumInteractiveComponentSize：
+                                // 原来的 heightIn(min=48) 会把 minHeight 传给文字行盒，
+                                // 墨迹顶对齐 → 「添加」二字比胶囊中心高约 7.5dp
+                                .minimumInteractiveComponentSize()
+                                .padding(horizontal = 18.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text("添加", style = TextStyle(fontSize = 14.sp,
@@ -673,7 +680,9 @@ fun PickerScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .fillMaxWidth(),
             radius = 28.dp,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+            // end 16：让底部「添加」主按钮的右缘与顶部胶囊里的「添加」同在 W−32dp，
+            // 此前这里是 12dp，两个同名主按钮右缘差 4dp
+            contentPadding = PaddingValues(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (emptyAddHint && selected.isEmpty()) {
@@ -899,11 +908,16 @@ private fun AlbumSheetRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant))
         }
         if (selected) {
-            Icon(
-                Icons.Filled.Check, contentDescription = "当前相册",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp)
-            )
+            // 与全应用的选中标记同款（26dp 圆形徽章）：此前是 22dp 裸字形，
+            // 形状与大小都差一档，同屏里两套「选中」长得不一样。
+            // onClick = null 时 CircleTriCheckbox 不写 semantics，描述要在这层补上，
+            // 否则读屏用户听不到「当前相册」。
+            Box(Modifier.semantics { contentDescription = "当前相册" }) {
+                CircleTriCheckbox(
+                    state = ToggleableState.On,
+                    onClick = null
+                )
+            }
         }
     }
 }
@@ -1077,7 +1091,7 @@ private fun DateSectionHeader(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text("$count 张", fontSize = 11.sp,
+            Text("$count 张", fontSize = DesignTokens.SectionSub,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         CircleTriCheckbox(
@@ -1089,54 +1103,6 @@ private fun DateSectionHeader(
     }
 }
 
-/** 相册 chip */
-@Composable
-private fun AlbumChip(
-    album: AlbumInfo,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val resolver = LocalContext.current.contentResolver
-    Surface(
-        onClick = onClick,
-        shape = continuousShape(12.dp),
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer
-                else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
-                       else MaterialTheme.colorScheme.onSurfaceVariant
-    ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .clip(continuousShape(12.dp))
-            ) {
-                val coverUri = android.net.Uri.parse(
-                    android.provider.MediaStore.Images.Media.getContentUri(
-                        android.provider.MediaStore.VOLUME_EXTERNAL).toString() + "/${album.coverId}"
-                )
-                MediaThumbnail(coverUri, resolver, Modifier.fillMaxSize())
-            }
-            Column {
-                Text(
-                    album.name,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    "${album.count} 张",
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1
-                )
-            }
-        }
-    }
-}
 
 /**
  * 网格单元：勾选徽章在右上角；选中以几何中心缩放 + 圆角增大过渡。

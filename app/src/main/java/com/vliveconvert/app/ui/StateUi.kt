@@ -88,6 +88,8 @@ internal fun GlassLoadingSkeleton(modifier: Modifier = Modifier) {
         modifier
             .testTag("glass_loading_skeleton")
             .semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate },
+        // 三条骨条按比例左对齐排布，整体重心会偏左 5.4dp；居中排布才与容器中心对齐
+        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         listOf(0.94f, 0.78f, 0.58f).forEach { fraction ->

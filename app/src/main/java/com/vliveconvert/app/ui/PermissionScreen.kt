@@ -106,7 +106,7 @@ fun PermissionScreen(
                             alpha = p; translationY = (1f - p) * 32f
                         },
                     radius = 24.dp,
-                    contentPadding = PaddingValues(18.dp)
+                    contentPadding = PaddingValues(DesignTokens.CardContentPadding)
                 ) {
                     Text(
                         "本应用需要读取您设备上的照片和视频：",
@@ -151,6 +151,9 @@ fun PermissionScreen(
                         statusText,
                         style = TextStyle(fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.error),
+                        // 不 fillMaxWidth 时 Text 测宽即文字宽，textAlign 不起作用；
+                        // 换行后第二行起会变成左对齐的 ragged-right
+                        modifier = Modifier.fillMaxWidth(),
                         textAlign = TextAlign.Center
                     )
                 }

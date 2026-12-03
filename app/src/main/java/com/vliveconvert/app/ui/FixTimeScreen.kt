@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -37,6 +38,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,6 +59,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -189,7 +195,11 @@ fun FixTimeScreen(
                 icon = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "返回",
                 onClick = onBack,
-                size = 38.dp
+                size = 38.dp,
+                // 本页标题是「标题 + 副标题」两行块：Row 整体居中时 38dp 圆钮会落到
+                // 两行块的中线，比 28sp 标题低约 7.5dp。align(Top) 让圆钮贴住首行，
+                // 与标题同中线（兄弟页是单行标题，天然就同中线）。
+                modifier = Modifier.align(Alignment.Top)
             )
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
@@ -312,10 +322,13 @@ fun FixTimeScreen(
                     // 2 列（而非 3 列）：每格要放「文件名 + 现 + 目标」三行小字，
                     // 3 列时格宽仅约 136dp、文字被迫压到 9sp，偏小；2 列下约 204dp、可读性明显更好
                     columns = GridCells.Fixed(2),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 2.dp),
-                    contentPadding = PaddingValues(bottom = 190.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    // 全局栅格：照片左缘与顶栏标题、卡片正文同在 16dp 竖线上
+                    // （此前这一页是 2dp，照片几乎贴边，与选择器页的 16dp 差 14dp）
+                    contentPadding = PaddingValues(
+                        start = DesignTokens.ScreenHMargin,
+                        end = DesignTokens.ScreenHMargin,
+                        bottom = 190.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
@@ -323,31 +336,42 @@ fun FixTimeScreen(
                         stickyHeader(key = "hdr_$dk") {
                             val allSel = groupItems.all { it.id in selectedIds }
                             val someSel = groupItems.any { it.id in selectedIds }
-                            Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .glassSurface(radius = 18.dp)
-                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.30f))
-                                        .padding(start = 16.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        dateLabel(groupTime(groupItems.first())),
-                                        style = TextStyle(fontSize = 16.sp,
-                                            fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    CircleTriCheckbox(
-                                        state = when {
-                                            allSel -> ToggleableState.On
-                                            someSel -> ToggleableState.Indeterminate
-                                            else -> ToggleableState.Off
-                                        },
-                                        onClick = { toggleGroup(groupItems) }
-                                    )
-                                }
+                            // 与选择器页的 DateSectionHeader 同构：日期行作为网格的整行 item，
+                            // 已继承 contentPadding 的 16dp，不再额外缩进——
+                            // 日期文字与照片左缘严格同线（此前是 10+16=26dp，三条竖线并存）。
+                            val bandColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.30f)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    // 通栏底：从 16dp 往外铺到屏幕两边，文字因此能正落在栅格线上
+                                    .drawBehind {
+                                        drawRect(
+                                            color = bandColor,
+                                            topLeft = Offset(-16.dp.toPx(), 0f),
+                                            size = Size(size.width + 32.dp.toPx(), size.height)
+                                        )
+                                    }
+                                    .padding(start = 0.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    dateLabel(groupTime(groupItems.first())),
+                                    style = TextStyle(fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                CircleTriCheckbox(
+                                    state = when {
+                                        allSel -> ToggleableState.On
+                                        someSel -> ToggleableState.Indeterminate
+                                        else -> ToggleableState.Off
+                                    },
+                                    // 圆右移 5dp：26dp 视觉圆在 48dp 触摸目标内居中，
+                                    // 不补这 5dp 会比同页工具行的「全选」圆右缘差 2dp
+                                    modifier = Modifier.offset(x = 5.dp),
+                                    onClick = { toggleGroup(groupItems) }
+                                )
                             }
                         }
                         items(groupItems, key = { it.key }) { item ->
@@ -407,7 +431,11 @@ fun FixTimeScreen(
                     Text(
                         "已选 ${selected.size} 项",
                         style = glassRowSubStyle(),
-                        modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)
+                        // 与选择器页同一 Dock 槽位一致：居中（那一页是居中，这里此前左对齐）
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp),
+                        textAlign = TextAlign.Center
                     )
                 }
                 GlossyButton(
@@ -602,8 +630,16 @@ private fun FixCell(
             contentAlignment = Alignment.Center
         ) {
             if (selected) {
-                Text("✓", color = MaterialTheme.colorScheme.onPrimary,
-                    fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                // 用 Material Check 图形，不��「✓」字符：
+                // 字符行盒比字形高，落在圆里偏上；且与同页三态勾（Canvas 画的勾）形状不同，
+                // 同一页两种对勾。Check 的重心偏右下 → 微调向左上。
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(13.dp)
+                        .opticalCenter(Icons.Filled.Check, 13.dp)
+                )
             }
         }
     }
