@@ -700,8 +700,7 @@ private fun DockSummary(
             .testTag("dockSummaryDetails")
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
-        // 右列只保留一个对齐基准：两行文字右缘统一停在箭头列左侧（12dp 内边距 + 14dp 箭头列）
-        Column(Modifier.fillMaxWidth().padding(end = 14.dp)) {
+        Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     headline,
@@ -714,17 +713,21 @@ private fun DockSummary(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    trailing,
-                    style = TextStyle(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum",
-                        color = MaterialTheme.colorScheme.primary
-                    ),
-                    maxLines = 1
-                )
+                if (trailing.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        trailing,
+                        style = TextStyle(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
+                            color = MaterialTheme.colorScheme.primary
+                        ),
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                DisclosureChevron(Modifier.testTag("dockSummaryChevron"))
             }
             Spacer(Modifier.height(2.dp))
             Text(
@@ -738,7 +741,6 @@ private fun DockSummary(
                 modifier = Modifier.fillMaxWidth()
             )
         }
-        DisclosureChevron(Modifier.align(Alignment.CenterEnd))
     }
 }
 

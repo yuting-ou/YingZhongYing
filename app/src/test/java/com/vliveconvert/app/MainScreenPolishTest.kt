@@ -16,6 +16,7 @@ import com.vliveconvert.app.ui.ConvertItem
 import com.vliveconvert.app.ui.LocalReduceMotion
 import com.vliveconvert.app.ui.MainScreen
 import com.vliveconvert.app.ui.theme.VLiveConvertTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -130,6 +131,30 @@ class MainScreenPolishTest {
 
         compose.onNodeWithContentDescription("设置").performClick()
         assertTrue(settings)
+    }
+
+    @Test
+    fun capsuleTrailingTextAndChevronShareVisualCenter() {
+        compose.setContent {
+            TestMainScreen(
+                items = listOf(
+                    item(1, "IMG_1.jpg"),
+                    item(2, "IMG_2.jpg", done = true)
+                )
+            )
+        }
+        compose.waitForIdle()
+
+        val trailing = compose.onNodeWithText("1 张待转换", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val chevron = compose.onNodeWithTag("dockSummaryChevron", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(
+            "trailing center=${trailing.center.y}, chevron center=${chevron.center.y}",
+            trailing.center.y,
+            chevron.center.y,
+            1f
+        )
     }
 
     @Test
