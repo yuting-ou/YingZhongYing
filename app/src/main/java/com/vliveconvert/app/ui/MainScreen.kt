@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -236,18 +237,20 @@ fun MainScreen(
                 Notice("$reconvertCount 张照片缺位置信息",
                     "重新转换", MaterialTheme.colorScheme.tertiary,
                     Icons.Filled.Refresh, onReconvertLostGps))
-            if (pendingRestoreCount > 0) add(
+            if (pendingRestoreCount > 0 && !isConverting) add(
                 // 同上：保留「30 天内」这个期限，行内一行放得下
                 Notice("$pendingRestoreCount 项原图 30 天内可恢复",
                     "恢复", MaterialTheme.colorScheme.primary,
                     Icons.Filled.Delete, onRestoreOriginals))
         }
-        if (notices.isNotEmpty()) {
+        val visibleNotices = notices.take(2)
+        val hiddenNoticeCount = notices.size - visibleNotices.size
+        if (visibleNotices.isNotEmpty()) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = DesignTokens.ScreenHMargin, vertical = 6.dp),
                 radius = DesignTokens.CardRadius
             ) {
-                notices.forEachIndexed { index, notice ->
+                visibleNotices.forEachIndexed { index, notice ->
                     if (index > 0) GlassDivider(startInset = 58.dp)
                     Row(
                         // 固定 54dp 在 1.5× 字号下会把两行提示裁成一行，改为最小高度随字号长
@@ -273,6 +276,32 @@ fun MainScreen(
                             text = notice.action,
                             contentColor = MaterialTheme.colorScheme.primary,
                             onClick = notice.onClick,
+                            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        )
+                    }
+                }
+                if (hiddenNoticeCount > 0) {
+                    GlassDivider(startInset = 58.dp)
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .padding(start = 12.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GlassIconTile(34.dp, MaterialTheme.colorScheme.onSurfaceVariant) {
+                            Icon(Icons.Filled.Info, null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            "还有 $hiddenNoticeCount 项提醒",
+                            style = TextStyle(fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface),
+                            modifier = Modifier.weight(1f)
+                        )
+                        InlineTextButton(
+                            text = "查看",
+                            contentColor = MaterialTheme.colorScheme.primary,
+                            onClick = onShowStatusDetail,
                             style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         )
                     }
@@ -544,7 +573,7 @@ fun MainScreen(
                     moveToCamera = moveToCamera,
                     outputRelPath = outputRelPath,
                     deleteOriginal = deleteOriginal,
-                    onOpenSettings = onOpenSettings
+                    onOpenDetails = onShowStatusDetail
                 )
             }
             Spacer(Modifier.height(2.dp))
@@ -629,7 +658,7 @@ private fun DockSummary(
     moveToCamera: Boolean,
     outputRelPath: String,
     deleteOriginal: Boolean,
-    onOpenSettings: () -> Unit
+    onOpenDetails: () -> Unit
 ) {
     val headline = if (isConverting || finishedCount > 0) {
         "已处理 $finishedCount/$totalCount 张"
@@ -648,7 +677,7 @@ private fun DockSummary(
     } else {
         "输出 ${if (moveToCamera) "DCIM/Camera" else outputRelPath} · 删原图 ${if (deleteOriginal) "开" else "关"}"
     }
-    // 整块胶囊可点（进设置）：无涟漪，靠「轻微收一下 + 文字变淡」给按下的实感
+    // 整块胶囊可点（进转换详情）：无涟漪，靠「轻微收一下 + 文字变淡」给按下的实感
     val pressSource = remember { MutableInteractionSource() }
     val pressed by pressSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
@@ -666,9 +695,9 @@ private fun DockSummary(
                 alpha = pressAlpha
             }
             .clip(continuousShape(10.dp))
-            .clickableNoRipple(onOpenSettings, pressSource)
-            // 胶囊不再写「设置 ›」字样（重复入口 + 右缘对不齐），测试改认这个 tag 进设置
-            .testTag("dockSummarySettings")
+            .clickableNoRipple(onOpenDetails, pressSource)
+            // 胶囊只承载转换详情；设置入口统一保留在 Dock，避免两个同名入口
+            .testTag("dockSummaryDetails")
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
         // 右列只保留一个对齐基准：两行文字右缘统一停在箭头列左侧（12dp 内边距 + 14dp 箭头列）
@@ -1018,18 +1047,6 @@ private fun ConvertItemRow(
     // 转换中跟随主题主色（莫奈取色）；固定蓝会在动态取色下与其他强调色脱节
     val busyColor = MaterialTheme.colorScheme.primary
     val statusColor = convertStatusColor(ci)
-    // 行尾控制按钮越多，名字可用宽度越窄 → 名字的字符预算相应收紧。
-    // 实测（15sp Medium 渲染）：拉丁字符约 7dp/字符，省略号约 15dp（宽一倍）。
-    // 行内容可用 246dp（行宽 304 − 缩略图 46 − 间距 12）；行尾控制各占：
-    // 移除/分享图标 28+8=36dp、「重转」胶囊 44+8=52dp。
-    // 于是「只有移除」的行放得下 23 字符的相机名（不触发省略，与改动前一致），
-    // 三个控制同现时只剩约 107dp —— 尾部时间戳必须保住。
-    val trailingDp = (if (lostGps) 52 else 0) +
-        (if (ci.done && !ci.failed && ci.outUri != null) 36 else 0) +
-        (if (!busy) 36 else 0)
-    val nameBudget = ((246 - trailingDp - 8) / 7f / LocalDensity.current.fontScale)
-        .toInt().coerceAtLeast(8)
-    val displayName = compactMiddle(ci.item.name, nameBudget)
     val statusLine = compactStatus(ci.status)
     val hapticView = LocalView.current
     val shakeX = rememberFailureShake(ci.item.key, ci.failed)
@@ -1084,7 +1101,7 @@ private fun ConvertItemRow(
         ) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
                 Box(Modifier.size(46.dp)) {
                     // 转换中：缩略图外圈一道不确定弧
@@ -1138,28 +1155,37 @@ private fun ConvertItemRow(
                 Spacer(Modifier.width(12.dp))
 
                 Column(Modifier.weight(1f)) {
+                    val nameSize = if (ci.item.name.length > 22) {
+                        DesignTokens.BodySmall
+                    } else {
+                        DesignTokens.RowTitle
+                    }
                     Text(
-                        displayName,
-                        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium,
-                            color = main),
-                        maxLines = 1,
+                        ci.item.name,
+                        style = TextStyle(
+                            fontSize = nameSize,
+                            fontWeight = FontWeight.SemiBold,
+                            color = main
+                        ),
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
                         statusLine,
-                        style = TextStyle(fontSize = 12.sp, color = statusColor),
-                        maxLines = if (busy) 1 else 2,
+                        style = TextStyle(fontSize = DesignTokens.BodySmall, color = statusColor),
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    // 逐张位置溯源（只在注入恢复/失败/EXIF 段不可解析时出现）：
-                    // 默认 EXIF 直出不加行，避免把每行都撑成三行
+                    // 逐张位置溯源只在注入恢复/失败时出现；默认 EXIF 直出不加行。
                     ci.locNote?.takeIf { ci.done && !busy }?.let { note ->
                         Spacer(Modifier.height(2.dp))
                         Text(
                             note,
-                            style = TextStyle(fontSize = 11.sp,
-                                color = statusColor.copy(alpha = 0.85f)),
+                            style = TextStyle(
+                                fontSize = DesignTokens.BodySmall,
+                                color = statusColor.copy(alpha = 0.85f)
+                            ),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1169,43 +1195,54 @@ private fun ConvertItemRow(
                         GlassIndeterminateBar(height = 3.dp)
                     }
                 }
+            }
 
-                if (lostGps) {
-                    InlineTextButton(
-                        text = "重转",
-                        contentColor = MaterialTheme.colorScheme.tertiary,
-                        background = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f),
-                        shape = CircleShape,
-                        style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                        onClick = onReconvert
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
-                // 分享产物（已完成且有导出 URI 的行才出现）
-                if (ci.done && !ci.failed && ci.outUri != null) {
-                    // 密集行：热区收到 40dp。48dp 会越过 8dp 间距压到隔壁图标上，
-                    // 命中落到后绘制的那个（点分享的右半边会变成删除）
-                    GlassIconTile(size = 28.dp, hitBox = 40.dp, onClick = onShare,
-                        contentDescription = "分享实况照片") {
-                        Icon(
-                            Icons.Filled.Share,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp)
-                                .opticalCenter(Icons.Filled.Share, 14.dp)
+            val hasActions = lostGps ||
+                (ci.done && !ci.failed && ci.outUri != null) ||
+                !busy
+            if (hasActions) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 70.dp, end = 4.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (lostGps) {
+                        InlineTextButton(
+                            text = "重新转换",
+                            contentColor = MaterialTheme.colorScheme.tertiary,
+                            background = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f),
+                            shape = CircleShape,
+                            style = TextStyle(
+                                fontSize = DesignTokens.BodySmall,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            onClick = onReconvert
                         )
+                        Spacer(Modifier.width(8.dp))
                     }
-                    Spacer(Modifier.width(8.dp))
-                }
-                if (!busy) {
-                    GlassIconTile(size = 28.dp, hitBox = 40.dp, onClick = onRemove,
-                        contentDescription = "移除") {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp)
-                        )
+                    if (ci.done && !ci.failed && ci.outUri != null) {
+                        GlassIconTile(size = 28.dp, hitBox = 48.dp, onClick = onShare,
+                            contentDescription = "分享实况照片") {
+                            Icon(
+                                Icons.Filled.Share,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                                    .opticalCenter(Icons.Filled.Share, 14.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    if (!busy) {
+                        GlassIconTile(size = 28.dp, hitBox = 48.dp, onClick = onRemove,
+                            contentDescription = "移除") {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1399,19 +1436,6 @@ private fun CompletionBadge() {
 /** 转换中的项目不显示移除按钮 */
 private fun isBusyStatus(status: String): Boolean =
     status.startsWith("转换中") || status.startsWith("重新转换中")
-
-/**
- * 文件名**中间**省略：保住尾段（时间戳/帧序）。
- * 相机名 IMG_20260831_134432.jpg 的区分信息在尾部（134432），
- * 从尾部截断会正好把它切掉，只剩一串看不出差别的「IMG_20260831_…」。
- *
- * 省略号比拉丁字符宽（15sp 下约 15dp vs 7dp），所以尾部留 maxChars-6。
- */
-private fun compactMiddle(name: String, maxChars: Int): String = when {
-    name.length <= maxChars -> name
-    maxChars <= 6 -> name.takeLast(maxChars)
-    else -> name.take(3) + "…" + name.takeLast(maxChars - 6)
-}
 
 /**
  * 「完成：已导出到 DCIM/Camera」→「完成」。

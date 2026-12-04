@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -202,8 +203,8 @@ internal fun SettingsScreen(
                         )
                     }
                 )
-                SettingsSection("性能")
-                SettingsCard {
+                SettingsSection("转换性能")
+                SettingsCard(modifier = Modifier.testTag("settings_performance_card")) {
                     SettingsToggleCard(
                         Icons.Filled.Refresh, "手动调节性能",
                         if (perf.manual) "手动挡：按下面的旋钮执行"
@@ -300,9 +301,10 @@ internal fun SettingsScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    GlassDivider()
-                    Spacer(Modifier.height(12.dp))
+                }
+
+                SettingsSection("玻璃效果")
+                SettingsCard(modifier = Modifier.testTag("settings_glass_card")) {
                     Text("玻璃画质", style = settingsCardTitleStyle(),
                         color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.height(2.dp))
@@ -462,8 +464,8 @@ private fun SettingsSection(title: String) {
 
 @Composable
 private fun SettingsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    // 设置页统一材质：比旧 GlassCard 更厚的白膜 + 连续曲率 + 双层高光/底影，
-    // 与主界面液态 Dock 同一套「湿润玻璃」语言（静态版，避免一页挂太多折射层）。
+    // 设置页统一材质：连续曲率 + 细边 + 顶部高光 + 底部厚度阴影。
+    // 内容卡不再叠外投影，避免玻璃面变成“塑料板”；强材质只留给浮动 Dock。
     val dark = isDarkGlass()
     val radius = 28.dp
     val shape = continuousShape(radius)
@@ -472,11 +474,6 @@ private fun SettingsCard(modifier: Modifier = Modifier, content: @Composable Col
     Box(
         modifier
             .fillMaxWidth()
-            .shadow(
-                20.dp, shadowShape, clip = false,
-                ambientColor = Color.Black.copy(alpha = if (dark) 0.42f else 0.16f),
-                spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.10f)
-            )
             .clip(shape)
             .background(
                 Brush.verticalGradient(
@@ -656,7 +653,9 @@ private fun SettingsChevron(color: Color) {
 private fun settingsCardTitleStyle() = TextStyle(fontSize = 15.sp, lineHeight = 20.sp,
     fontWeight = FontWeight.SemiBold)
 
-private fun settingsDescriptionStyle() = TextStyle(fontSize = 12.sp, lineHeight = 18.sp)
+private fun settingsDescriptionStyle() = TextStyle(
+    fontSize = DesignTokens.Body, lineHeight = 19.sp
+)
 
 /** 性能旋钮行：标题 + 当前值 + 滑杆（读屏读「标题，当前值」）。
  *  动效：程序性变更（点预设/开关）时旋钮弹簧滑移到新值，拖动中直接跟手不打架；

@@ -1562,6 +1562,11 @@ class MainActivity : ComponentActivity() {
                                 ?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: mi.uri
                         },
                         onClose = { previewKey = null },
+                        onRemoveItem = { mi ->
+                            previewQueue.firstOrNull { it.item.key == mi.key }
+                                ?.let { removeItemWithUndo(it) }
+                            previewKey = null
+                        },
                         badge = { mi ->
                             if (previewQueue.firstOrNull { it.item.key == mi.key }?.outUri != null)
                                 "已转换" else "原图"

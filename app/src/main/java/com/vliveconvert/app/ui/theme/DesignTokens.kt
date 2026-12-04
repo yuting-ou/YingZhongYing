@@ -78,4 +78,10 @@ object DesignTokens {
     val SectionSub = 12.sp
     /** 工具行主文本 */
     val ToolRowText = 13.sp
+
+    /** UI 打磨后字号阶梯：主流程可读性优先，辅助文字不再低于 12sp。 */
+    val SectionLabel = 14.sp
+    val Body = 13.sp
+    val BodySmall = 12.sp
+    val RowTitle = 13.sp
 }

@@ -1231,20 +1231,21 @@ fun glassTitleStyle(): TextStyle = TextStyle(
 
 @Composable
 fun glassSubtitleStyle(): TextStyle = TextStyle(
-    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    fontSize = DesignTokens.Body, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 fun glassSectionLabelStyle(): TextStyle = TextStyle(
-    fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp,
+    fontSize = DesignTokens.SectionLabel, fontWeight = FontWeight.SemiBold,
     color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 fun glassRowTitleStyle(): TextStyle = TextStyle(
-    fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+    fontSize = DesignTokens.RowTitle, fontWeight = FontWeight.SemiBold,
+    color = MaterialTheme.colorScheme.onSurface)
 
 @Composable
 fun glassRowSubStyle(): TextStyle = TextStyle(
-    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    fontSize = DesignTokens.BodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 /** 供设置页/选择器复用的玻璃胶囊（菜单、相册切换） */
 @Composable

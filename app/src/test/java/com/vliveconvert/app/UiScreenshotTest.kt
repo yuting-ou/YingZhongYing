@@ -537,4 +537,32 @@ class UiScreenshotTest {
         }
         shot("settings_dark")
     }
+
+    /** UI 打磨验收：主界面长文件名、提醒折叠与两行式行布局。 */
+    @Test
+    fun shotUiPolishMain() {
+        mainScreen(
+            items = listOf(
+                ConvertItem(item = item(1, "IMG_20250801_153402.jpg"), status = "待转换"),
+                ConvertItem(item = item(2, "IMG_20250801_113045.jpg"), status = "转换中… 42%"),
+                ConvertItem(
+                    item = item(3, "IMG_20250801_141208.jpg"),
+                    status = "完成",
+                    done = true,
+                    outUri = "content://media/external/images/media/3"
+                ),
+                ConvertItem(
+                    item = item(4, "IMG_20250801_185637.jpg"),
+                    status = "完成 · 已恢复位置",
+                    done = true,
+                    outUri = "content://media/external/images/media/4"
+                )
+            ),
+            statusText = "转换完成：成功 2 个，失败 0 个（输出目录：DCIM/Camera）",
+            locationMissing = true,
+            reconvertCount = 1,
+            pendingRestoreCount = 2
+        )
+        shot("ui_polish_main")
+    }
 }

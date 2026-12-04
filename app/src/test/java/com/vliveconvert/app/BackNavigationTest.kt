@@ -4,7 +4,6 @@ import android.Manifest
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -93,9 +92,9 @@ class BackNavigationTest {
         throw AssertionError("等待超时：$desc")
     }
 
-    /** 走真实点击到关于页：主页胶囊（整块可点进设置）→ 关于与开源许可 */
+    /** 走真实点击到关于页：主页 Dock「设置」→ 关于与开源许可 */
     private fun openAboutFromSettings() {
-        compose.onNodeWithTag("dockSummarySettings").performClick()
+        compose.onNodeWithContentDescription("设置").performClick()
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         compose.onNodeWithText("关于与开源许可").performClick()
@@ -123,7 +122,7 @@ class BackNavigationTest {
     /** 同一类层级错误在「修复文件时间」上的对照：一次返回回设置页 */
     @Test
     fun backFromFixTime_landsOnSettingsInOnePress() {
-        compose.onNodeWithTag("dockSummarySettings").performClick()
+        compose.onNodeWithContentDescription("设置").performClick()
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         compose.onNodeWithText("修复文件时间").performClick()
@@ -140,7 +139,7 @@ class BackNavigationTest {
 
     @Test
     fun backFromBrokenRepair_landsOnSettingsInOnePress() {
-        compose.onNodeWithTag("dockSummarySettings").performClick()
+        compose.onNodeWithContentDescription("设置").performClick()
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         compose.onNodeWithText("修复破损实况").performClick()
@@ -171,7 +170,7 @@ class BackNavigationTest {
     /** 设置页：一次返回回主页 */
     @Test
     fun backFromSettings_landsOnMainInOnePress() {
-        compose.onNodeWithTag("dockSummarySettings").performClick()
+        compose.onNodeWithContentDescription("设置").performClick()
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         assertTrue("前置条件：应已在设置页", flag("showSettings"))

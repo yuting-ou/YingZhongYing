@@ -4,10 +4,12 @@ import android.app.Activity
 import android.content.ContentResolver
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.LruCache
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
@@ -32,7 +34,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,9 +44,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -119,7 +118,9 @@ internal fun OriginalViewer(
     /** 无选择语义时的底部动作（分享 / 在相册打开）；null = 不渲染底栏 */
     bottomActions: (@Composable (MediaItem) -> Unit)? = null,
     /** 实际解码哪张图：主队列里已转换的条目要预览产物，而不是原图 */
-    imageUri: (MediaItem) -> Uri = { it.uri }
+    imageUri: (MediaItem) -> Uri = { it.uri },
+    /** 仅主队列提供：从转换列表移除，不删除系统相册原文件 */
+    onRemoveItem: ((MediaItem) -> Unit)? = null
 ) {
     if (items.isEmpty()) return
 
@@ -290,7 +291,8 @@ internal fun OriginalViewer(
                         modifier = Modifier.fillMaxSize(),
                         onImageSize = { size ->
                             if (pager.currentPage == index) imageSize = size
-                        }
+                        },
+                        onRemove = onRemoveItem?.let { remove -> { remove(items[index]) } }
                     )
                 }
             }
@@ -402,7 +404,8 @@ private fun OriginalPage(
     item: MediaItem,
     uri: Uri,
     modifier: Modifier = Modifier,
-    onImageSize: (IntSize) -> Unit
+    onImageSize: (IntSize) -> Unit,
+    onRemove: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val reduceMotion = LocalReduceMotion.current
@@ -475,41 +478,25 @@ private fun OriginalPage(
                     )
                 }
             }
-            is OriginalLoadState.Failed -> Column(
-                modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(
-                    Icons.Filled.Info,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.72f),
-                    modifier = Modifier.size(40.dp)
-                )
-                Spacer(Modifier.size(10.dp))
-                Text("无法打开原图", color = Color.White.copy(alpha = 0.9f), fontSize = 15.sp)
-                Spacer(Modifier.size(4.dp))
-                Text(
-                    "文件可能已被移动或删除",
-                    color = Color.White.copy(alpha = 0.55f),
-                    fontSize = 12.sp
-                )
-                Spacer(Modifier.size(14.dp))
-                Box(
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.15f))
-                        .clickable {
-                            OriginalImageLoader.evict(uri)
-                            attempt++
-                        }
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("重试", color = Color.White, fontSize = 14.sp)
-                }
-            }
+            is OriginalLoadState.Failed -> OriginalViewerErrorState(
+                // 顶/底玻璃栏会覆盖在 Pager 上；底部留白避免恢复动作被底栏遮住。
+                modifier = modifier.padding(bottom = 112.dp),
+                onRetry = {
+                    OriginalImageLoader.evict(uri)
+                    attempt++
+                },
+                onOpenInGallery = {
+                    try {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, uri)
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        )
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "无法打开该照片", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onRemove = onRemove
+            )
         }
     }
 }

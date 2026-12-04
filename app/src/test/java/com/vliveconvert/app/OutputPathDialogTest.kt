@@ -3,7 +3,7 @@ package com.vliveconvert.app
 import android.Manifest
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -61,7 +61,7 @@ class OutputPathDialogTest {
         compose.waitForIdle()
 
         // 「输出目录」是设置页第一行，默认视口内可见
-        compose.onNodeWithTag("dockSummarySettings").performClick()
+        compose.onNodeWithContentDescription("设置").performClick()
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         compose.onNodeWithText("输出目录").performClick()

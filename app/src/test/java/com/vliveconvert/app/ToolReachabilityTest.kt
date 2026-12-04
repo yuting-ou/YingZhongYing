@@ -5,7 +5,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -115,7 +114,7 @@ class ToolReachabilityTest {
     }
 
     private fun openSettings() {
-        compose.onNodeWithTag("dockSummarySettings").performClick()
+        compose.onNodeWithContentDescription("设置").performClick()
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         compose.onNodeWithText("转换后处理").assertExists()
