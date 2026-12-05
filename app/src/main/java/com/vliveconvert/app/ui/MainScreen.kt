@@ -24,9 +24,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -564,15 +566,9 @@ fun MainScreen(
             ) {
                 DockSummary(
                     isConverting = isConverting,
-                    finishedBeat = finishedBeat,
                     progress = progress,
-                    progressDetail = progressDetail,
-                    pendingCount = pendingCount,
                     totalCount = items.size,
                     finishedCount = items.count { it.done || it.failed },
-                    moveToCamera = moveToCamera,
-                    outputRelPath = outputRelPath,
-                    deleteOriginal = deleteOriginal,
                     onOpenDetails = onShowStatusDetail
                 )
             }
@@ -612,7 +608,8 @@ private fun StatusCapsule(
     Box(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .padding(horizontal = 20.dp)
+            .heightIn(min = 48.dp)
     ) {
         LiquidGlassBox(
             modifier = Modifier
@@ -649,15 +646,9 @@ private fun StatusCapsule(
 @Composable
 private fun DockSummary(
     isConverting: Boolean,
-    finishedBeat: Boolean,
     progress: Float,
-    progressDetail: String,
-    pendingCount: Int,
     totalCount: Int,
     finishedCount: Int,
-    moveToCamera: Boolean,
-    outputRelPath: String,
-    deleteOriginal: Boolean,
     onOpenDetails: () -> Unit
 ) {
     val headline = if (isConverting || finishedCount > 0) {
@@ -665,18 +656,14 @@ private fun DockSummary(
     } else {
         "已选 $totalCount 张"
     }
-    val trailing = when {
-        // 空列表时不能报「完成」：没选任何照片，右列只留披露箭头
-        totalCount == 0 -> ""
-        isConverting -> "${(progress * 100).toInt()}%"
-        pendingCount > 0 -> "$pendingCount 张待转换"
-        else -> "完成"
+    val summaryProgress = when {
+        totalCount <= 0 -> 0f
+        isConverting -> progress.coerceIn(0f, 1f)
+        else -> finishedCount.toFloat() / totalCount
     }
-    val second = if (isConverting || finishedBeat) {
-        progressDetail.ifEmpty { if (finishedBeat) "已处理 $finishedCount/$totalCount" else "正在转换" }
-    } else {
-        "输出 ${if (moveToCamera) "DCIM/Camera" else outputRelPath} · 删原图 ${if (deleteOriginal) "开" else "关"}"
-    }
+    val percent = "${(summaryProgress * 100).toInt()}%"
+    val progressWidth = if (LocalDensity.current.fontScale >= 1.3f) 40.dp else 72.dp
+
     // 整块胶囊可点（进转换详情）：无涟漪，靠「轻微收一下 + 文字变淡」给按下的实感
     val pressSource = remember { MutableInteractionSource() }
     val pressed by pressSource.collectIsPressedAsState()
@@ -700,47 +687,104 @@ private fun DockSummary(
             .testTag("dockSummaryDetails")
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    headline,
-                    style = TextStyle(
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (trailing.isNotEmpty()) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        trailing,
-                        style = TextStyle(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum",
-                            color = MaterialTheme.colorScheme.primary
-                        ),
-                        maxLines = 1
-                    )
-                    Spacer(Modifier.width(6.dp))
-                }
-                DisclosureChevron(Modifier.testTag("dockSummaryChevron"))
-            }
-            Spacer(Modifier.height(2.dp))
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SummaryProgressRing(
+                progress = summaryProgress,
+                modifier = Modifier.size(28.dp).testTag("dockSummaryRing")
+            )
+            Spacer(Modifier.width(10.dp))
             Text(
-                second,
+                headline,
                 style = TextStyle(
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.weight(1f)
             )
+            Spacer(Modifier.width(8.dp))
+            SummaryProgressBar(
+                progress = summaryProgress,
+                modifier = Modifier
+                    .width(progressWidth)
+                    .height(4.dp)
+                    .testTag("dockSummaryProgress")
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                percent,
+                style = TextStyle(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                    color = MaterialTheme.colorScheme.primary
+                ),
+                maxLines = 1,
+                modifier = Modifier.testTag("dockSummaryPercent")
+            )
+            Spacer(Modifier.width(6.dp))
+            DisclosureChevron(Modifier.testTag("dockSummaryChevron"))
         }
+    }
+}
+
+@Composable
+private fun SummaryProgressRing(
+    progress: Float,
+    modifier: Modifier = Modifier
+) {
+    val color = MaterialTheme.colorScheme.primary
+    Canvas(modifier) {
+        val stroke = 2.5.dp.toPx()
+        val inset = stroke / 2f
+        val arcSize = androidx.compose.ui.geometry.Size(
+            (size.width - stroke).coerceAtLeast(0f),
+            (size.height - stroke).coerceAtLeast(0f)
+        )
+        val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
+        drawArc(
+            color = color.copy(alpha = 0.15f),
+            startAngle = -90f,
+            sweepAngle = 360f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+        drawArc(
+            color = color,
+            startAngle = -90f,
+            sweepAngle = 360f * progress.coerceIn(0f, 1f),
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+    }
+}
+
+@Composable
+private fun SummaryProgressBar(
+    progress: Float,
+    modifier: Modifier = Modifier
+) {
+    val color = MaterialTheme.colorScheme.primary
+    Box(
+        modifier
+            .clip(RoundedCornerShape(2.dp))
+            .background(color.copy(alpha = 0.15f))
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth(progress.coerceIn(0f, 1f))
+                .fillMaxHeight()
+                .background(color)
+        )
     }
 }
 
@@ -1105,7 +1149,7 @@ private fun ConvertItemRow(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                Box(Modifier.size(46.dp)) {
+                Box(Modifier.size(46.dp).testTag("rowThumbnail")) {
                     // 转换中：缩略图外圈一道不确定弧
                     if (busy) {
                         BusyProgressArc(
@@ -1170,15 +1214,55 @@ private fun ConvertItemRow(
                             color = main
                         ),
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("rowFilename")
                     )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        statusLine,
-                        style = TextStyle(fontSize = DesignTokens.BodySmall, color = statusColor),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Spacer(Modifier.height(4.dp))
+                    val locationLabel = when {
+                        lostGps -> "待恢复位置"
+                        busy -> "处理中"
+                        ci.done -> "位置正常"
+                        else -> "位置待检查"
+                    }
+                    val locationColor = when {
+                        lostGps -> MaterialTheme.colorScheme.tertiary
+                        busy -> MaterialTheme.colorScheme.primary
+                        ci.done -> statusColors.success
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        MetadataChip(
+                            label = if (ci.failed) "失败" else statusLine,
+                            color = statusColor,
+                            modifier = Modifier.testTag("rowStatusChip")
+                        )
+                        MetadataChip(
+                            label = "JPG",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("rowFormatChip")
+                        )
+                        MetadataChip(
+                            label = locationLabel,
+                            color = locationColor,
+                            modifier = Modifier.testTag("rowLocationChip")
+                        )
+                    }
+                    if (ci.failed || statusLine.length > 12) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            statusLine,
+                            style = TextStyle(
+                                fontSize = DesignTokens.BodySmall,
+                                color = statusColor
+                            ),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     // 逐张位置溯源只在注入恢复/失败时出现；默认 EXIF 直出不加行。
                     ci.locNote?.takeIf { ci.done && !busy }?.let { note ->
                         Spacer(Modifier.height(2.dp))
@@ -1204,7 +1288,8 @@ private fun ConvertItemRow(
                 !busy
             if (hasActions) {
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 70.dp, end = 4.dp, bottom = 6.dp),
+                    Modifier.fillMaxWidth().padding(start = 70.dp, end = 4.dp, bottom = 6.dp)
+                        .testTag("rowActions"),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1250,6 +1335,33 @@ private fun ConvertItemRow(
             }
             GlassDivider(startInset = 70.dp)
         }
+    }
+}
+
+@Composable
+private fun MetadataChip(
+    label: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier
+            .heightIn(min = 24.dp)
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            style = TextStyle(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = color
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

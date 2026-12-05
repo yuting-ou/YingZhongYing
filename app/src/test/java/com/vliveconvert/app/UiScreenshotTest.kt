@@ -7,8 +7,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarData
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,6 +36,8 @@ import com.vliveconvert.app.ui.FixTimeScreen
 import com.vliveconvert.app.ui.MainScreen
 import com.vliveconvert.app.ui.PermissionScreen
 import com.vliveconvert.app.ui.SettingsScreen
+import com.vliveconvert.app.ui.ThemedSnackbar
+import com.vliveconvert.app.ui.UndoSnackbarVisuals
 import com.vliveconvert.app.ui.theme.VLiveConvertTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -564,5 +570,34 @@ class UiScreenshotTest {
             pendingRestoreCount = 2
         )
         shot("ui_polish_main")
+    }
+
+    /** UI 打磨验收：移除撤销条的缩略图信息形式。 */
+    @Test
+    fun shotUiPolishUndo() {
+        val visuals = UndoSnackbarVisuals(
+            message = "已移除 IMG_20250801_153402.jpg",
+            actionLabel = "撤销",
+            withDismissAction = true,
+            duration = SnackbarDuration.Long,
+            thumbnailUri = "content://media/external/images/media/1"
+        )
+        val data = object : SnackbarData {
+            override val visuals: SnackbarVisuals = visuals
+            override fun performAction() {}
+            override fun dismiss() {}
+        }
+        render {
+            Box(
+                Modifier.fillMaxSize().background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color(0xFFF7F3FF), Color(0xFFE7E1F5))
+                    )
+                )
+            ) {
+                ThemedSnackbar(data, modifier = Modifier.padding(16.dp))
+            }
+        }
+        shot("ui_polish_undo")
     }
 }

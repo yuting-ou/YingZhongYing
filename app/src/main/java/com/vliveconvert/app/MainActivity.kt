@@ -147,6 +147,7 @@ import com.vliveconvert.app.ui.PermissionScreen
 import com.vliveconvert.app.ui.SettingsScreen
 import com.vliveconvert.app.ui.ShareIntents
 import com.vliveconvert.app.ui.ThemedSnackbarHost
+import com.vliveconvert.app.ui.UndoSnackbarVisuals
 import com.vliveconvert.app.ui.GlassDivider
 import com.vliveconvert.app.ui.clickableNoRipple
 import com.vliveconvert.app.ui.dateLabel
@@ -1518,7 +1519,7 @@ class MainActivity : ComponentActivity() {
                         hostState = snackbarHostState,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 216.dp, start = 16.dp, end = 16.dp)
+                            .padding(bottom = 220.dp, start = 16.dp, end = 16.dp)
                     )
                 }
 
@@ -2852,12 +2853,15 @@ class MainActivity : ComponentActivity() {
         ConvertCenter.persistQueue(applicationContext, ConvertCenter.itemsSnapshot())
         lifecycleScope.launch {
             val result = snackbarHostState.showSnackbar(
-                message = "已移除 ${ci.item.name}",
-                actionLabel = "撤销",
-                withDismissAction = true,
-                // Short（≈4s）太短：用户看到提示再抬手去点，条子已经在退场了。
-                // 用 Long（≈10s）——Gmail 式撤销的常用窗口，够反应又不至于赖着不走
-                duration = SnackbarDuration.Long
+                UndoSnackbarVisuals(
+                    message = "已移除 ${ci.item.name}",
+                    actionLabel = "撤销",
+                    withDismissAction = true,
+                    // Short（≈4s）太短：用户看到提示再抬手去点，条子已经在退场了。
+                    // 用 Long（≈10s）——Gmail 式撤销的常用窗口，够反应又不至于赖着不走
+                    duration = SnackbarDuration.Long,
+                    thumbnailUri = ci.outUri ?: ci.item.uri.toString()
+                )
             )
             if (result == SnackbarResult.ActionPerformed) {
                 val at = index.coerceAtMost(ConvertCenter.items.size)

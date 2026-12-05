@@ -22,8 +22,8 @@ android {
         applicationId = "com.yutingou.yingzhongying"
         minSdk = 34
         targetSdk = 37
-        versionCode = 149
-        versionName = "2.9.1-test4"
+        versionCode = 150
+        versionName = "2.9.1-test5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 只打 arm64（vivo 真机）与 x86_64（模拟器），减少 so 体积（对齐 ZLivePhoto）
@@ -146,7 +146,9 @@ tasks.withType<Test>().configureEach {
     // 对策是「定期换 JVM」而不是「把堆开得更大」：本机内存吃紧，大堆会直接触发换页，
     // 实测 3G 堆时整套从 2 分钟劣化到 13 分钟没跑完一个测试类。
     maxHeapSize = "1024m"
-    forkEvery = 3
+    // NATIVE 图形截图测试共享 JVM 时会污染 ZipFS/RenderNode 原生运行时，
+    // 每个测试类独立 fork，既隔离图形状态，也进一步降低 Compose 累积内存。
+    forkEvery = 1
     retry {
         maxRetries.set(1)
         failOnPassedAfterRetry.set(false)

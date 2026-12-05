@@ -27,6 +27,7 @@ import com.vliveconvert.app.ui.motion.MotionTokens
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -65,10 +66,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -436,6 +441,15 @@ fun dateLabel(time: Long): String {
     }
 }
 
+/** 移除撤销条的扩展视觉信息：携带被移除照片缩略图。 */
+data class UndoSnackbarVisuals(
+    override val message: String,
+    override val actionLabel: String? = "撤销",
+    override val withDismissAction: Boolean = true,
+    override val duration: SnackbarDuration = SnackbarDuration.Long,
+    val thumbnailUri: String? = null
+) : SnackbarVisuals
+
 /**
  * 与应用一致的撤销条（替代 M3 默认的反相近黑 Snackbar）：
  * 默认反相色在莫奈浅色主题里像一块黑砖，与卡片体系割裂；
@@ -458,29 +472,48 @@ fun ThemedSnackbar(
         hazeState = rememberGlassHazeState(),
         modifier = modifier.fillMaxWidth(),
         radius = 20.dp,
-        contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         // 撤销条浮在主界面**文字列表**上：模糊要比默认的 6dp 更重，
         // 否则底下的行文字会透上来跟「撤销」抢读
         blurRadiusOverride = 14.dp
     ) {
+        val undoVisuals = snackbarData.visuals as? UndoSnackbarVisuals
         Row(
             Modifier
-                .heightIn(min = 44.dp),
+                .heightIn(min = 56.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            undoVisuals?.thumbnailUri?.let { uriString ->
+                runCatching { Uri.parse(uriString) }.getOrNull()?.let { uri ->
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(continuousShape(12.dp))
+                            .testTag("undoThumbnail")
+                    ) {
+                        MediaThumbnail(
+                            uri,
+                            LocalContext.current.contentResolver,
+                            Modifier.fillMaxSize()
+                        )
+                    }
+                    Spacer(Modifier.size(12.dp))
+                }
+            }
             Text(
                 snackbarData.visuals.message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).testTag("undoMessage")
             )
             snackbarData.visuals.actionLabel?.let { label ->
                 InlineTextButton(
                     text = label,
                     contentColor = MaterialTheme.colorScheme.primary,
                     onClick = { snackbarData.performAction() },
+                    modifier = Modifier.testTag("undoAction"),
                     style = MaterialTheme.typography.labelLarge
                 )
             }

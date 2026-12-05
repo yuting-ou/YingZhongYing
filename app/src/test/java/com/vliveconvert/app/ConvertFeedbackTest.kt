@@ -198,13 +198,16 @@ class ConvertFeedbackTest {
     @Test
     fun finishedBeat_holdsThenClearsOnWallClock() {
         addPendingItem("IMG_BEAT")
-        ConvertCenter.progress = 1f
-        ConvertCenter.progressDetail = "已处理 1/1"
-        ConvertCenter.finishedBeat = true
+        activity.runOnUiThread {
+            ConvertCenter.items[0] = ConvertCenter.items[0].copy(status = "完成", done = true)
+            ConvertCenter.progress = 1f
+            ConvertCenter.progressDetail = "已处理 1/1"
+            ConvertCenter.finishedBeat = true
+        }
         compose.waitForIdle()
 
         assertTrue("节拍期间状态位应为真", ConvertCenter.finishedBeat)
-        compose.onNodeWithText("已处理 1/1").assertExists()
+        compose.onNodeWithText("已处理 1/1 张").assertExists()
 
         // delay(450) 是墙钟延时，不受系统动画缩放影响——这正是选它而不是加长动画的原因
         compose.mainClock.advanceTimeBy(600)

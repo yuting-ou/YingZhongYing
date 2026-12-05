@@ -6,6 +6,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -113,6 +115,64 @@ class MainScreenPolishTest {
     }
 
     @Test
+    fun photoRowCombinesClassicInfoWithMetadataChipsAndKeepsTopAlignment() {
+        compose.setContent {
+            TestMainScreen(
+                items = listOf(
+                    item(1, "IMG_20250801_153402.jpg"),
+                    item(2, "IMG_20250801_113045.jpg", done = true)
+                )
+            )
+        }
+        compose.waitForIdle()
+
+        assertTrue(
+            compose.onAllNodesWithTag("rowStatusChip", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+        assertTrue(
+            compose.onAllNodesWithTag("rowFormatChip", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+        assertTrue(
+            compose.onAllNodesWithTag("rowLocationChip", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+        assertTrue(compose.onAllNodesWithText("JPG").fetchSemanticsNodes().isNotEmpty())
+
+        val thumb = compose.onAllNodesWithTag("rowThumbnail", useUnmergedTree = true)
+            .fetchSemanticsNodes().first().boundsInRoot
+        val filename = compose.onAllNodesWithTag("rowFilename", useUnmergedTree = true)
+            .fetchSemanticsNodes().first().boundsInRoot
+        assertEquals(
+            "thumbnail top=${thumb.top}, filename top=${filename.top}",
+            thumb.top,
+            filename.top,
+            1f
+        )
+    }
+
+    @Test
+    fun longFailureStatusRemainsReadableOutsideChip() {
+        val longStatus = "失败：内存不足（文件过大），请减少单批数量后重试"
+        val failed = ConvertItem(
+            item = MediaItem(
+                1L, "/sdcard/DCIM/Camera/IMG_1.jpg", "IMG_1.jpg", 1L,
+                1_754_000_000_000L, 1_754_000_000L, 1024L * 1024 * 3
+            ),
+            status = longStatus,
+            failed = true
+        )
+        compose.setContent {
+            TestMainScreen(items = listOf(failed))
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("失败").assertExists()
+        compose.onNodeWithText(longStatus).assertExists()
+    }
+
+    @Test
     fun capsuleOpensDetailsWhileDockSettingsOpensSettings() {
         var details = false
         var settings = false
@@ -134,7 +194,7 @@ class MainScreenPolishTest {
     }
 
     @Test
-    fun capsuleTrailingTextAndChevronShareVisualCenter() {
+    fun capsulePercentAndChevronShareVisualCenter() {
         compose.setContent {
             TestMainScreen(
                 items = listOf(
@@ -145,13 +205,14 @@ class MainScreenPolishTest {
         }
         compose.waitForIdle()
 
-        val trailing = compose.onNodeWithText("1 张待转换", useUnmergedTree = true)
+        compose.onNodeWithText("已处理 1/2 张").assertExists()
+        val percent = compose.onNodeWithTag("dockSummaryPercent", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         val chevron = compose.onNodeWithTag("dockSummaryChevron", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         assertEquals(
-            "trailing center=${trailing.center.y}, chevron center=${chevron.center.y}",
-            trailing.center.y,
+            "percent center=${percent.center.y}, chevron center=${chevron.center.y}",
+            percent.center.y,
             chevron.center.y,
             1f
         )

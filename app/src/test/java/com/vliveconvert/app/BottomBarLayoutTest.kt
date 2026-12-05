@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import com.vliveconvert.app.picker.MediaItem
 import com.vliveconvert.app.ui.ConvertItem
@@ -71,7 +72,7 @@ class BottomBarLayoutTest {
         }
         compose.waitForIdle()
 
-        fun progressTop(): Float = compose.onNodeWithText("已处理 1/1")
+        fun progressTop(): Float = compose.onNodeWithTag("dockSummaryPercent", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.top
 
         val duringConvert = progressTop()
