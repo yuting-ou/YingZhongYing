@@ -198,13 +198,13 @@ class ConvertFeedbackTest {
     @Test
     fun finishedBeat_holdsThenClearsOnWallClock() {
         addPendingItem("IMG_BEAT")
-        activity.runOnUiThread {
+        compose.runOnIdle {
             ConvertCenter.items[0] = ConvertCenter.items[0].copy(status = "完成", done = true)
             ConvertCenter.progress = 1f
             ConvertCenter.progressDetail = "已处理 1/1"
             ConvertCenter.finishedBeat = true
         }
-        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(32)
 
         assertTrue("节拍期间状态位应为真", ConvertCenter.finishedBeat)
         compose.onNodeWithText("已处理 1/1 张").assertExists()

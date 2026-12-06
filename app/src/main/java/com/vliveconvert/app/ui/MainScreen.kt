@@ -561,32 +561,89 @@ fun MainScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            StatusCapsule(
-                modifier = Modifier.onGloballyPositioned { summaryTopPx = it.positionInRoot().y }
-            ) {
-                DockSummary(
-                    isConverting = isConverting,
-                    progress = progress,
-                    totalCount = items.size,
-                    finishedCount = items.count { it.done || it.failed },
-                    onOpenDetails = onShowStatusDetail
-                )
-            }
-            Spacer(Modifier.height(2.dp))
-            LiquidDock(
+            ConversionDockContent(
                 pendingCount = pendingCount,
                 isConverting = isConverting,
                 finishedBeat = finishedBeat,
                 progress = progress,
+                totalCount = items.size,
+                finishedCount = items.count { it.done || it.failed },
+                onSummaryTopChanged = { summaryTopPx = it },
                 onPick = onAddMore,
                 onStart = onStartConvert,
                 onCancel = onCancelConvert,
-                onSettings = onOpenSettings
+                onSettings = onOpenSettings,
+                onOpenDetails = onShowStatusDetail
             )
         }
     }
     }
 }
+
+@Composable
+private fun ConversionDockContent(
+    pendingCount: Int,
+    isConverting: Boolean,
+    finishedBeat: Boolean,
+    progress: Float,
+    totalCount: Int,
+    finishedCount: Int,
+    onSummaryTopChanged: (Float) -> Unit,
+    onPick: () -> Unit,
+    onStart: () -> Unit,
+    onCancel: () -> Unit,
+    onSettings: () -> Unit,
+    onOpenDetails: () -> Unit
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val targetProgress = when {
+        totalCount <= 0 -> 0f
+        isConverting || finishedBeat -> progress.coerceIn(0f, 1f)
+        else -> finishedCount.toFloat() / totalCount
+    }
+    val animatedProgress = rememberSmoothProgress(targetProgress, reduceMotion)
+
+    StatusCapsule(
+        modifier = Modifier.onGloballyPositioned { onSummaryTopChanged(it.positionInRoot().y) }
+    ) {
+        DockSummary(
+            isConverting = isConverting,
+            progress = animatedProgress,
+            totalCount = totalCount,
+            finishedCount = finishedCount,
+            onOpenDetails = onOpenDetails
+        )
+    }
+    Spacer(Modifier.height(2.dp))
+    LiquidDock(
+        pendingCount = pendingCount,
+        isConverting = isConverting,
+        finishedBeat = finishedBeat,
+        progress = animatedProgress,
+        onPick = onPick,
+        onStart = onStart,
+        onCancel = onCancel,
+        onSettings = onSettings
+    )
+}
+
+/** 服务按“完成一项”更新进度；显示层在同一时钟内插值，避免百分比和图形逐项硬跳。 */
+@Composable
+private fun rememberSmoothProgress(target: Float, reduceMotion: Boolean): Float {
+    val clamped = target.coerceIn(0f, 1f)
+    val animated = remember { Animatable(clamped) }
+    LaunchedEffect(clamped, reduceMotion) {
+        if (reduceMotion || clamped < animated.value) {
+            // 新批次/取消/清空会令目标回落：直接归位，避免进度条倒着爬。
+            animated.snapTo(clamped)
+        } else if (clamped != animated.value) {
+            animated.animateTo(clamped, tween(PROGRESS_TWEEN_MS, easing = LinearEasing))
+        }
+    }
+    return animated.value
+}
+
+private const val PROGRESS_TWEEN_MS = 600
 
 @Composable
 private fun StatusCapsule(
@@ -656,11 +713,7 @@ private fun DockSummary(
     } else {
         "已选 $totalCount 张"
     }
-    val summaryProgress = when {
-        totalCount <= 0 -> 0f
-        isConverting -> progress.coerceIn(0f, 1f)
-        else -> finishedCount.toFloat() / totalCount
-    }
+    val summaryProgress = progress.coerceIn(0f, 1f)
     val percent = "${(summaryProgress * 100).toInt()}%"
     val progressWidth = if (LocalDensity.current.fontScale >= 1.3f) 40.dp else 72.dp
 
