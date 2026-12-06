@@ -2,6 +2,7 @@ package com.vliveconvert.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +17,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -24,12 +27,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -42,13 +51,13 @@ import com.vliveconvert.app.ui.theme.DesignTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * 关于 / 开源许可。
- *
- * GPL-3.0 合规：本项目以 GPL-3.0 分发二进制，据此应向接收者提供许可证文本、
- * 版权声明与源码获取方式。此前 APK 内没有任何许可入口（仅 GitHub 仓库页有），
- * 故新增本页——完整许可证文本随包内置（res/raw/license_gpl3.txt）。
- */
+private const val SOURCE_URL = "https://github.com/yuting-ou/VivoLivePhoto"
+private const val ORIGINAL_SOURCE_URL = "https://github.com/brovast/VLiveConvert"
+private const val HAZE_URL = "https://github.com/chrisbanes/haze"
+private const val BACKDROP_URL = "https://github.com/Kyant0/AndroidLiquidGlass"
+private const val COMPOSE_URL = "https://developer.android.com/jetpack/androidx/releases/compose"
+
+/** 关于 / 开源许可：默认简洁，完整 GPL 与第三方许可按需展开。 */
 @Composable
 fun AboutScreen(
     appName: String,
@@ -57,9 +66,6 @@ fun AboutScreen(
     onCheckUpdates: () -> Unit = {},
     hazeState: HazeState = rememberGlassHazeState()
 ) {
-    // 许可证全文约 35KB：读取放到 IO 线程，避免在组合（主线程）阶段做资源 I/O；
-    // null = 读取中，读取失败回退为指向官方链接的提示。
-    // 用 LocalResources（而非 LocalContext.current.resources）以正确处理配置变更
     val resources = LocalResources.current
     val licenseText by produceState<String?>(initialValue = null, resources) {
         value = withContext(Dispatchers.IO) {
@@ -69,7 +75,6 @@ fun AboutScreen(
             }.getOrDefault("（许可证文本读取失败，请访问 https://www.gnu.org/licenses/gpl-3.0.txt）")
         }
     }
-    // Haze 背景模糊（Apache-2.0）的完整许可文本随包内置；与 GPL 文本分开加载
     val apacheText by produceState<String?>(initialValue = null, resources) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -78,6 +83,14 @@ fun AboutScreen(
             }.getOrDefault("（许可证文本读取失败，请访问 https://www.apache.org/licenses/LICENSE-2.0）")
         }
     }
+    val context = LocalContext.current
+    fun openUrl(url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {}
+    }
+    var licenseExpanded by remember { mutableStateOf(false) }
+    var thirdPartyExpanded by remember { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -89,8 +102,12 @@ fun AboutScreen(
             Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(start = DesignTokens.ScreenHMargin, end = DesignTokens.ScreenHMargin,
-                    top = DesignTokens.TitleTop, bottom = DesignTokens.TitleBottom),
+                .padding(
+                    start = DesignTokens.ScreenHMargin,
+                    end = DesignTokens.ScreenHMargin,
+                    top = DesignTokens.TitleTop,
+                    bottom = DesignTokens.TitleBottom
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             GlassIconButton(
@@ -102,9 +119,12 @@ fun AboutScreen(
             Spacer(Modifier.size(12.dp))
             Text(
                 "关于与开源许可",
-                style = TextStyle(fontSize = DesignTokens.TitleSubpage, fontWeight = FontWeight.Bold,
+                style = TextStyle(
+                    fontSize = DesignTokens.TitleSubpage,
+                    fontWeight = FontWeight.Bold,
                     letterSpacing = DesignTokens.TitleSubpageTracking,
-                    color = MaterialTheme.colorScheme.onBackground)
+                    color = MaterialTheme.colorScheme.onBackground
+                )
             )
         }
 
@@ -116,164 +136,157 @@ fun AboutScreen(
                 .padding(horizontal = DesignTokens.ScreenHMargin)
                 .navigationBarsPadding()
         ) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                appName,
-                style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground)
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "版本 $versionName · 全程本地处理，不联网、不上传任何数据",
-                style = glassSubtitleStyle()
-            )
-
-            Spacer(Modifier.height(14.dp))
-            GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                radius = 24.dp,
-                contentPadding = PaddingValues(DesignTokens.CardContentPadding)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .testTag("aboutBrandHeader")
+                    .padding(top = 12.dp, bottom = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    "本应用是 brovast/VLiveConvert 的修改版，依据 GNU 通用公共许可证第 3 版" +
-                        "（GPL-3.0）分发。\n\n" +
-                        "本程序是自由软件：您可以依据自由软件基金会发布的 GPL-3.0" +
-                        "（或您选择的任何更新版本）的条款重新发布和/或修改它。\n\n" +
-                        "本程序分发时希望它有用，但不提供任何担保，甚至不提供适销性或" +
-                        "特定用途适用性的默示担保。详见 GNU 通用公共许可证。\n\n" +
-                        "您应当已随本程序收到一份 GNU 通用公共许可证；" +
-                        "若未收到，请访问 https://www.gnu.org/licenses/。",
-                    style = TextStyle(fontSize = 13.sp, lineHeight = 21.sp),
-                    color = MaterialTheme.colorScheme.onSurface
+                Image(
+                    painter = painterResource(R.drawable.splash_icon),
+                    contentDescription = "应用图标",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(76.dp)
+                        .clip(RoundedCornerShape(20.dp))
                 )
-            }
-
-            Spacer(Modifier.height(12.dp))
-            val context = LocalContext.current
-            fun openUrl(url: String) {
-                // 外部浏览器打开（应用本体仍不联网）；无浏览器时静默忽略
-                try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                } catch (_: Exception) {}
-            }
-            GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                radius = 24.dp,
-                contentPadding = PaddingValues(DesignTokens.CardContentPadding)
-            ) {
-                Text("原始项目",
-                    style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface))
-                Spacer(Modifier.height(4.dp))
-                LicenseLink("https://github.com/brovast/VLiveConvert") {
-                    openUrl("https://github.com/brovast/VLiveConvert")
-                }
-                Spacer(Modifier.height(10.dp))
-                GlassDivider()
-                Spacer(Modifier.height(10.dp))
-                Text("本修改版源码（依 GPL-3.0 提供）",
-                    style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface))
-                Spacer(Modifier.height(4.dp))
-                LicenseLink("https://github.com/yuting-ou/VivoLivePhoto") {
-                    openUrl("https://github.com/yuting-ou/VivoLivePhoto")
-                }
-                Spacer(Modifier.height(10.dp))
-                GlassDivider()
-                Spacer(Modifier.height(10.dp))
-                // 检查更新：跳转 Releases 页（应用本体不联网，由浏览器完成）
-                LicenseLink("检查更新（打开 Releases 页面）") {
-                    onCheckUpdates()
-                }
-                Spacer(Modifier.height(10.dp))
-                GlassDivider()
-                Spacer(Modifier.height(10.dp))
-                Text("第三方组件",
-                    style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface))
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
-                    "背景模糊：Haze 1.6.10（chrisbanes）· Apache License 2.0",
-                    style = TextStyle(fontSize = 12.sp, lineHeight = 18.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    appName,
+                    style = TextStyle(
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
                 )
                 Spacer(Modifier.height(2.dp))
-                LicenseLink("https://github.com/chrisbanes/haze") {
-                    openUrl("https://github.com/chrisbanes/haze")
-                }
-                Spacer(Modifier.height(8.dp))
                 Text(
-                    "液态玻璃折射：Backdrop 1.0.2（Kyant0）· Apache License 2.0",
-                    style = TextStyle(fontSize = 12.sp, lineHeight = 18.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    "v$versionName",
+                    style = TextStyle(fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 )
-                Spacer(Modifier.height(2.dp))
-                LicenseLink("https://github.com/Kyant0/AndroidLiquidGlass") {
-                    openUrl("https://github.com/Kyant0/AndroidLiquidGlass")
-                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    "一张照片，封存一段影像。",
+                    style = TextStyle(
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "vivo 双文件实况无损合并工具",
+                    style = TextStyle(fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                )
             }
 
-            Spacer(Modifier.height(18.dp))
-            Text(
-                "GNU 通用公共许可证 第 3 版（完整文本）",
-                style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface),
-                // 与所辖正文左缘对齐（正文在卡片内缩进 16dp）
-                modifier = Modifier.padding(start = 16.dp)
-            )
-            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier.fillMaxWidth().testTag("aboutActions"),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
+            ) {
+                GlassOutlineButton(
+                    text = "查看源码",
+                    onClick = { openUrl(SOURCE_URL) },
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f).testTag("aboutSourceButton")
+                )
+                GlossyButton(
+                    text = "检查更新",
+                    onClick = onCheckUpdates,
+                    modifier = Modifier.weight(1f).testTag("aboutUpdateButton")
+                )
+            }
+
+            Spacer(Modifier.height(20.dp))
             GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                radius = 24.dp,
+                modifier = Modifier.fillMaxWidth().testTag("aboutLicenseCard"),
+                radius = DesignTokens.CardRadius,
                 contentPadding = PaddingValues(DesignTokens.CardContentPadding)
             ) {
-                StateCrossfade(
-                    targetState = licenseText != null,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "gplLicense",
-                    animateSize = false
-                ) { loaded ->
-                    if (loaded) {
+                DisclosureHeader(
+                    title = "开源许可",
+                    subtitle = "基于 GPL-3.0 分发，源码公开。",
+                    expanded = licenseExpanded,
+                    onToggle = { licenseExpanded = !licenseExpanded }
+                )
+                if (licenseExpanded) {
+                    Spacer(Modifier.height(12.dp))
+                    GlassDivider()
+                    Spacer(Modifier.height(12.dp))
+                    Column(
+                        Modifier.fillMaxWidth().testTag("aboutLicenseExpanded"),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
+                    ) {
                         Text(
-                            licenseText.orEmpty(),
-                            style = TextStyle(fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace, lineHeight = 17.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            "本应用是 brovast/VLiveConvert 的修改版，依据 GNU 通用公共许可证第 3 版（GPL-3.0）分发。",
+                            style = TextStyle(fontSize = 13.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurface)
                         )
-                    } else {
-                        GlassLoadingSkeleton(Modifier.fillMaxWidth())
+                        AboutLinkRow("原始项目", ORIGINAL_SOURCE_URL) { openUrl(ORIGINAL_SOURCE_URL) }
+                        AboutLinkRow("本修改版源码", SOURCE_URL) { openUrl(SOURCE_URL) }
+                        if (licenseText == null) {
+                            GlassLoadingSkeleton(Modifier.fillMaxWidth())
+                        } else {
+                            Text(
+                                licenseText.orEmpty(),
+                                style = TextStyle(
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    lineHeight = 17.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 420.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .testTag("aboutLicenseText")
+                            )
+                        }
                     }
                 }
             }
-            Spacer(Modifier.height(24.dp))
-            Text(
-                "Haze / Backdrop · Apache License 2.0（完整文本）",
-                style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface),
-                // 与所辖正文左缘对齐（正文在卡片内缩进 16dp）
-                modifier = Modifier.padding(start = 16.dp)
-            )
-            Spacer(Modifier.height(8.dp))
+
+            Spacer(Modifier.height(12.dp))
             GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                radius = 24.dp,
+                modifier = Modifier.fillMaxWidth().testTag("aboutThirdPartyCard"),
+                radius = DesignTokens.CardRadius,
                 contentPadding = PaddingValues(DesignTokens.CardContentPadding)
             ) {
-                StateCrossfade(
-                    targetState = apacheText != null,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "apacheLicense",
-                    animateSize = false
-                ) { loaded ->
-                    if (loaded) {
-                        Text(
-                            apacheText.orEmpty(),
-                            style = TextStyle(fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace, lineHeight = 17.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        GlassLoadingSkeleton(Modifier.fillMaxWidth())
+                DisclosureHeader(
+                    title = "第三方组件",
+                    subtitle = "Haze · Backdrop · Compose",
+                    expanded = thirdPartyExpanded,
+                    onToggle = { thirdPartyExpanded = !thirdPartyExpanded }
+                )
+                if (thirdPartyExpanded) {
+                    Spacer(Modifier.height(12.dp))
+                    GlassDivider()
+                    Spacer(Modifier.height(12.dp))
+                    Column(
+                        Modifier.fillMaxWidth().testTag("aboutThirdPartyExpanded"),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
+                    ) {
+                        ThirdPartyRow("Haze 1.6.10", "背景模糊 · Apache-2.0", HAZE_URL) { openUrl(HAZE_URL) }
+                        ThirdPartyRow("Backdrop 1.0.6", "液态玻璃折射 · Apache-2.0", BACKDROP_URL) { openUrl(BACKDROP_URL) }
+                        ThirdPartyRow("Jetpack Compose", "界面工具包 · Apache-2.0", COMPOSE_URL) { openUrl(COMPOSE_URL) }
+                        if (apacheText == null) {
+                            GlassLoadingSkeleton(Modifier.fillMaxWidth())
+                        } else {
+                            Text(
+                                apacheText.orEmpty(),
+                                style = TextStyle(
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    lineHeight = 17.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 420.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .testTag("aboutApacheText")
+                            )
+                        }
                     }
                 }
             }
@@ -283,23 +296,89 @@ fun AboutScreen(
 }
 
 @Composable
-private fun LicenseLink(url: String, onClick: () -> Unit) {
-    // 整行 48dp 可点：外链是低频但重要的动作，31dp 纯文字热区容易点偏
-    Box(
+private fun DisclosureHeader(
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp)) {
+            Text(
+                title,
+                style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            )
+            Text(
+                subtitle,
+                style = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier
+                .heightIn(min = 48.dp)
+                .clip(continuousShape(10.dp))
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                if (expanded) "收起" else if (title == "开源许可") "查看许可证" else "展开",
+                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutLinkRow(title: String, url: String, onClick: () -> Unit) {
+    Column(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(continuousShape(8.dp))
+            .clip(continuousShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(top = 4.dp, bottom = 6.dp),
-        // 顶对齐而非居中：48dp 盒居中会让链接与其标题的间距比另一组大，
-        // 两组的分组感不一致；顶对齐后下方余量仍可点
-        contentAlignment = Alignment.TopStart
+            .padding(vertical = 6.dp)
     ) {
         Text(
+            title,
+            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+        )
+        Text(
             url,
-            style = TextStyle(fontSize = 13.sp, color = MaterialTheme.colorScheme.primary,
-                textDecoration = TextDecoration.Underline)
+            style = TextStyle(
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.primary,
+                textDecoration = TextDecoration.Underline
+            )
+        )
+    }
+}
+
+@Composable
+private fun ThirdPartyRow(title: String, subtitle: String, url: String, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(continuousShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            title,
+            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+        )
+        Text(
+            subtitle,
+            style = TextStyle(fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        )
+        Text(
+            url,
+            style = TextStyle(
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.primary,
+                textDecoration = TextDecoration.Underline
+            )
         )
     }
 }

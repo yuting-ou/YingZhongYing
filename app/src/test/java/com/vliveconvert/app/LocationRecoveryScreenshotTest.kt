@@ -13,12 +13,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.core.app.ApplicationProvider
 import com.vliveconvert.app.ui.LocalReduceMotion
 import com.vliveconvert.app.ui.LocationRecoveryScreen
 import com.vliveconvert.app.ui.rememberGlassHazeState
 import com.vliveconvert.app.ui.theme.VLiveConvertTheme
 import org.junit.Rule
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -141,6 +144,30 @@ class LocationRecoveryScreenshotTest {
         }
         waitScanned()
         shot(tag)
+    }
+
+    @Test
+    fun layoutB_mapHeroAboveSheetAndRepairAligned() {
+        seedFixtures()
+        render(dark = false) {
+            LocationRecoveryScreen(
+                locationGranted = true,
+                onGrantLocation = {},
+                onBack = {},
+                hazeState = rememberGlassHazeState()
+            )
+        }
+        waitScanned()
+
+        val map = compose.onNodeWithTag("locationMapHero", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val sheet = compose.onNodeWithTag("locationListSheet", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val repair = compose.onNodeWithTag("locationRepairButton", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("map hero should sit above the list sheet", map.bottom <= sheet.top)
+        val sideMargin = 16f * compose.activity.resources.displayMetrics.density
+        assertEquals("repair button right edge should align with sheet content", sheet.right - sideMargin, repair.right, 1f)
     }
 
     @Test

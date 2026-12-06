@@ -551,7 +551,7 @@ fun PickerScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     "$albumName · $count 张",
-                                    style = TextStyle(fontSize = 10.sp,
+                                    style = TextStyle(fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 )
                                 if (albums.size > 1) {
@@ -567,7 +567,7 @@ fun PickerScreen(
                 GlassDivider()
                 Spacer(Modifier.height(4.dp))
                 // ── 搜索行：文件名过滤（切相册自动清空）+ 只看未转换 ──
-                Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlassTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
@@ -576,7 +576,8 @@ fun PickerScreen(
                         contentDescription = "搜索文件名",
                         imeAction = ImeAction.Search,
                         keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        modifier = Modifier.weight(1f).heightIn(min = 56.dp)
+                            .testTag("pickerSearchField")
                     )
                     Spacer(Modifier.width(8.dp))
                     Row(
@@ -601,8 +602,8 @@ fun PickerScreen(
                 // FlowRow 而不是 Row：360dp 下五枚 chip 实测需要约 328dp、卡内只有 296dp，
                 // 固定 Row 会把最后一枚（30 天）挤成竖排的「3/0/天」
                 FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("pickerFilterRow"),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     PickerChip("当前相册", active = !searchScopeAll) { searchScopeAll = false }
@@ -614,7 +615,7 @@ fun PickerScreen(
                 Spacer(Modifier.height(4.dp))
                 // ── 工具行：张数（左） + 已选 + 全选（右） ──
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 40.dp).testTag("pickerToolRow"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -678,7 +679,8 @@ fun PickerScreen(
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .testTag("pickerBottomBar"),
             radius = 28.dp,
             // end 16：让底部「添加」主按钮的右缘与顶部胶囊里的「添加」同在 W−32dp，
             // 此前这里是 12dp，两个同名主按钮右缘差 4dp
@@ -699,7 +701,8 @@ fun PickerScreen(
                     onClick = {
                         if (selected.isEmpty()) emptyAddHint = true
                         onConfirm(selected.toList())
-                    }
+                    },
+                    modifier = Modifier.testTag("pickerAddButton")
                 )
             }
         }
@@ -1051,7 +1054,7 @@ private fun PickerChip(text: String, active: Boolean, onClick: () -> Unit) {
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
@@ -43,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -283,20 +285,7 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                     .padding(horizontal = DesignTokens.ScreenHMargin)
             ) {
                 Spacer(Modifier.height(10.dp))
-                GlassCard(radius = DesignTokens.CardRadius,
-                    contentPadding = PaddingValues(DesignTokens.CardContentPadding)) {
-                    Text(
-                        buildAnnotatedString {
-                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
-                                append("糊 JPG + 同名 MP4")
-                            }
-                            append("：拍摄被中断时 vivo 来不及优化就留下了它。" +
-                                "合并后可播放；封面仍是糊图，原文件保留。")
-                        },
-                        style = TextStyle(fontSize = 13.sp, lineHeight = 20.sp),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+                BrokenStepsCard(modifier = Modifier.testTag("brokenStepsCard"))
 
                 Spacer(Modifier.height(12.dp))
                 // ── 工具行：计数（左） + 已选/全选（右），与找回位置同一节奏 ──
@@ -410,7 +399,7 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                                 title = "没有发现破损实况",
                                 description = "只有「糊 JPG + 同名 MP4」的成对文件会出现在这里；" +
                                     "MP4 缺失或被截断时不列为可合并项。",
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().testTag("brokenEmptyState"),
                                 actionLabel = "重新扫描",
                                 onAction = { if (!scanning) startScan() }
                             )
@@ -485,7 +474,8 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .testTag("brokenActionBar"),
             radius = DesignTokens.DockRadius,
             contentPadding = PaddingValues(DesignTokens.DockPadding)
         ) {
@@ -509,7 +499,8 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                     text = if (selected.isEmpty()) "选择要合并的照片"
                     else "合并为实况（${selected.size}）",
                     onClick = { if (selected.isNotEmpty()) confirm = true },
-                    enabled = selected.isNotEmpty() && !scanning
+                    enabled = selected.isNotEmpty() && !scanning,
+                    modifier = Modifier.testTag("brokenPrimaryButton")
                 )
             }
         }
@@ -567,6 +558,64 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
             }
         ) {
             Text(msg)
+        }
+    }
+}
+
+/** 三步引导卡：把修复原理压缩成可扫读的三个动作。 */
+@Composable
+private fun BrokenStepsCard(modifier: Modifier = Modifier) {
+    val steps = listOf(
+        "拍摄中断" to "vivo 来不及优化",
+        "配对文件" to "JPG 与 MP4 同名",
+        "合并播放" to "原文件继续保留"
+    )
+    GlassCard(
+        modifier = modifier,
+        radius = DesignTokens.CardRadius,
+        contentPadding = PaddingValues(DesignTokens.CardContentPadding)
+    ) {
+        steps.forEachIndexed { index, (title, desc) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "${index + 1}",
+                        style = TextStyle(
+                            fontSize = DesignTokens.Body,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        title,
+                        style = TextStyle(
+                            fontSize = DesignTokens.Body,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    )
+                    Text(
+                        desc,
+                        style = TextStyle(
+                            fontSize = DesignTokens.BodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    )
+                }
+            }
+            if (index != steps.lastIndex) {
+                Box(
+                    Modifier.padding(start = 16.dp).width(2.dp).height(14.dp)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                )
+            }
         }
     }
 }

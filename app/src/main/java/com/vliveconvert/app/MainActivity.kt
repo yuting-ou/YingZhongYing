@@ -132,6 +132,7 @@ import com.vliveconvert.app.ui.ConvertItem
 import com.vliveconvert.app.ui.FixTimeScreen
 import com.vliveconvert.app.ui.GlassDialog
 import com.vliveconvert.app.ui.GlassOutlineButton
+import com.vliveconvert.app.ui.GlossyButton
 import com.vliveconvert.app.ui.LocationRecoveryScreen
 import com.vliveconvert.app.ui.GlassIndeterminateBar
 import com.vliveconvert.app.ui.GlassProgressBar
@@ -1594,9 +1595,8 @@ class MainActivity : ComponentActivity() {
                                     },
                                     modifier = Modifier.weight(1f)
                                 )
-                                GlassOutlineButton(
+                                GlossyButton(
                                     text = "在相册打开",
-                                    color = MaterialTheme.colorScheme.primary,
                                     onClick = {
                                         try {
                                             startActivity(Intent(Intent.ACTION_VIEW,

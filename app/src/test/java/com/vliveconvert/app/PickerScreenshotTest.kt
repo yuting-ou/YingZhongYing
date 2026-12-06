@@ -6,6 +6,7 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.vliveconvert.app.picker.AlbumInfo
@@ -17,6 +18,8 @@ import com.vliveconvert.app.ui.theme.VLiveConvertTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Rule
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -33,6 +36,52 @@ class PickerScreenshotTest {
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun layoutA_searchFiltersAndToolsStackInOrder() {
+        val bucket = 7L
+        val scanner = PickerScanner(MediaRepo(compose.activity.contentResolver))
+        val state = scanner.stateOf(bucket)
+        val items = (1L..24L).map { id ->
+            MediaItem(
+                id = id, path = "/storage/emulated/0/DCIM/Camera/IMG_$id.jpg",
+                name = "IMG_$id.jpg", bucketId = bucket,
+                dateTaken = 1_754_000_000_000L + id * 60_000L,
+                dateModified = 1_754_000_000L + id, size = 1024L
+            )
+        }
+        state.results.addAll(items)
+        state.total = items.size
+        state.doneCount.set(items.size)
+        state.completed = true
+        compose.setContent {
+            VLiveConvertTheme(dynamicColor = false) {
+                PickerScreen(
+                    albums = listOf(AlbumInfo(bucket, "Camera", items.size, items.first().id, 0L)),
+                    scanner = scanner,
+                    scannerScope = CoroutineScope(Dispatchers.Unconfined),
+                    onBack = {},
+                    onConfirm = {}
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        val search = compose.onNodeWithTag("pickerSearchField", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val filters = compose.onNodeWithTag("pickerFilterRow", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val tools = compose.onNodeWithTag("pickerToolRow", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val bar = compose.onNodeWithTag("pickerBottomBar", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val add = compose.onNodeWithTag("pickerAddButton", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("search should precede filters", search.bottom <= filters.top)
+        assertTrue("filters should precede tools", filters.bottom <= tools.top)
+        val endInset = 16f * compose.activity.resources.displayMetrics.density
+        assertEquals("add button should align with bottom bar content", bar.right - endInset, add.right, 1f)
+    }
 
     @Test
     fun shotPickerSelected() {

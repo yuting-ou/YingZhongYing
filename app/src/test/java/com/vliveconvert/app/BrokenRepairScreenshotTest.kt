@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.core.app.ApplicationProvider
 import com.vliveconvert.app.core.BinaryUtils
 import com.vliveconvert.app.core.JpegUtil
@@ -18,6 +19,8 @@ import com.vliveconvert.app.ui.LocalReduceMotion
 import com.vliveconvert.app.ui.rememberGlassHazeState
 import com.vliveconvert.app.ui.theme.VLiveConvertTheme
 import org.junit.Rule
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -146,6 +149,29 @@ class BrokenRepairScreenshotTest {
         }
         waitScanned()
         shot(tag)
+    }
+
+    @Test
+    fun layoutB_stepsAboveEmptyAndButtonAligned() {
+        render(dark = false) {
+            BrokenRepairScreen(
+                onBack = {},
+                hazeState = rememberGlassHazeState()
+            )
+        }
+        waitScanned()
+
+        val steps = compose.onNodeWithTag("brokenStepsCard", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val empty = compose.onNodeWithTag("brokenEmptyState", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val button = compose.onNodeWithTag("brokenPrimaryButton", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val actionBar = compose.onNodeWithTag("brokenActionBar", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("steps should sit above empty state", steps.bottom <= empty.top)
+        val contentInset = 10f * compose.activity.resources.displayMetrics.density
+        assertEquals("primary button should align with action bar content", actionBar.right - contentInset, button.right, 1f)
     }
 
     @Test

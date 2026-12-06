@@ -76,6 +76,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -169,7 +170,7 @@ internal fun OriginalViewer(
     }
     ForceLightSystemBars()
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color.Black).testTag("viewerRoot")) {
         Box(Modifier.fillMaxSize().glassBackdropSource(hazeState)) {
             Box(
                 Modifier
@@ -316,11 +317,11 @@ internal fun OriginalViewer(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            radius = 28.dp,
-            // 与选择器顶栏同一套内留白（16/8）：此前这里用 12dp，
-            // 同一个「液态玻璃顶栏」在两页的关闭按钮左缘差 4dp
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .testTag("viewerTopBar"),
+            radius = 26.dp,
+            // 顶栏信息更紧凑：外 12dp + 内 12dp，让长文件名保留更多宽度。
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 GlassIconButton(
@@ -333,27 +334,30 @@ internal fun OriginalViewer(
                 Column(Modifier.weight(1f)) {
                     Text(
                         item.name,
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("viewerFileName")
                     )
                     Text(
                         "${pager.currentPage + 1} / ${items.size}",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("viewerCounter")
                     )
                 }
                 Text(
                     badge(item),
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
                         .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .testTag("viewerBadge")
                 )
             }
         }
@@ -366,8 +370,9 @@ internal fun OriginalViewer(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                radius = 28.dp,
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("viewerBottomBar"),
+                radius = 26.dp,
                 contentPadding = PaddingValues(DesignTokens.DockPadding)
             ) {
                 Column {
@@ -381,17 +386,20 @@ internal fun OriginalViewer(
                             )
                             Text(
                                 "双指缩放 · 双击放大",
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Spacer(Modifier.size(8.dp))
                         GlossyButton(
                             text = if (selected) "已选 · 取消选择" else "选择这张",
-                            onClick = { onToggleSelected(item) }
+                            onClick = { onToggleSelected(item) },
+                            modifier = Modifier.testTag("viewerSelectionButton")
                         )
                     } else {
-                        bottomActions?.invoke(item)
+                        Box(Modifier.fillMaxWidth().testTag("viewerBottomActions")) {
+                            bottomActions?.invoke(item)
+                        }
                     }
                 }
             }

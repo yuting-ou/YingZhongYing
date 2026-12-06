@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,10 +54,13 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -77,12 +81,14 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.vliveconvert.app.convert.LocationDisplayRepair
 import com.vliveconvert.app.convert.LocationHealth
@@ -405,167 +411,191 @@ fun LocationRecoveryScreen(
                 }
             }
         } else {
-            // ── 位置分布：离线投影示意（不联网、不加载底图），点图钉交给系统地图 ──
+            // ── 地图优先：大地图作为页面主视觉，列表收进下方抽屉──
             if (!scanning && rows.isNotEmpty()) {
-                Column(
-                    Modifier.fillMaxWidth()
+                LocationMapCard(
+                    rows = rows,
+                    mapHeight = 190.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
                         .padding(horizontal = DesignTokens.ScreenHMargin, vertical = 8.dp)
-                ) {
-                    LocationMapCard(
-                        rows = rows,
-                        onOpenPoint = { lat, lng, label ->
-                            if (!openInMaps(context, lat, lng, label)) {
-                                mapError = "本机没有可用的地图应用。\n\n坐标为 " +
-                                    "%.5f, %.5f".format(lat, lng)
-                            }
+                        .height(300.dp)
+                        .testTag("locationMapHero"),
+                    onOpenPoint = { lat, lng, label ->
+                        if (!openInMaps(context, lat, lng, label)) {
+                            mapError = "本机没有可用的地图应用。\n\n坐标为 " +
+                                "%.5f, %.5f".format(lat, lng)
                         }
-                    )
-                }
+                    }
+                )
             }
 
-            // ── 工具行（选择器同款节奏）：计数摘要（左） + 已选/全选（右）──
-            Row(
-                Modifier.fillMaxWidth()
-                    .padding(start = DesignTokens.ScreenHMargin, end = 6.dp, top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .clip(continuousShape(8.dp))
-                        .clickable(enabled = !scanning && okRows.isNotEmpty()) {
-                            showOk = !showOk
-                        },
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    Text(
-                        when {
-                            scanning -> "体检中 ${scanProgress.first}/${scanProgress.second}"
-                            repairing -> "重建中 ${repairProgress.first}/${repairProgress.second}"
-                            scanError != null -> "体检失败"
-                            rows.isEmpty() -> "没有发现本工具产物"
-                            else -> "需修复 ${repairNeeded.size}" +
-                                (if (unknown.isNotEmpty()) " · 待确认 ${unknown.size}" else "") +
-                                (if (noLocation.isNotEmpty()) " · 无位置 ${noLocation.size}" else "") +
-                                (if (unreadable.isNotEmpty()) " · 读失败 ${unreadable.size}" else "") +
-                                " · 已正常 ${okRows.size}"
-                        },
-                        style = glassSubtitleStyle()
-                    )
-                }
-                if (!scanning && selectable.isNotEmpty()) {
-                    Text(
-                        "已选 ${selected.size} 张",
-                        fontSize = DesignTokens.ToolRowText,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    InlineTextButton(
-                        text = if (allSelected) "取消全选" else "全选",
-                        contentColor = MaterialTheme.colorScheme.primary,
-                        style = TextStyle(fontSize = DesignTokens.ToolRowText),
-                        onClick = {
-                            selected = if (allSelected) emptySet()
-                            else selectable.map { it.uri.toString() }.toSet()
-                        }
-                    )
-                }
-            }
-
-            GlassCard(
-                radius = DesignTokens.CardRadius,
-                contentPadding = PaddingValues(0.dp),
+            // ── 下方抽屉：状态摘要 + 候选列表 ──
+            LocationListSheet(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = DesignTokens.ScreenHMargin, vertical = 8.dp)
                     .weight(1f)
+                    .testTag("locationListSheet")
             ) {
-                val contentState = when {
-                    scanning -> LocationContentState.Loading
-                    scanError != null -> LocationContentState.Error
-                    repairNeeded.isEmpty() && noLocation.isEmpty() && unknown.isEmpty() &&
-                        unreadable.isEmpty() -> LocationContentState.Empty
-                    else -> LocationContentState.Content
-                }
-                StateCrossfade(
-                    targetState = contentState,
-                    modifier = Modifier.fillMaxSize(),
-                    label = "locationContent"
-                ) { current ->
-                    when (current) {
-                    LocationContentState.Loading -> Box(
-                        Modifier.fillMaxSize(), contentAlignment = Alignment.Center
+                Column(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier.align(Alignment.CenterHorizontally)
+                            .padding(top = 8.dp)
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f))
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            GlassLoadingSkeleton(Modifier.width(180.dp))
-                            Spacer(Modifier.height(14.dp))
+                        Column(Modifier.weight(1f)) {
                             Text(
-                                "正在逐张体检（文件坐标 + 媒体库行坐标），已发现 ${scanProgress.third} 张",
-                                style = TextStyle(fontSize = 12.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                // 换行后第二行起仍要居中：Text 不 fillMaxWidth 时
-                                // textAlign 不起作用，会变成左对齐的 ragged-right
-                                modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.Center
+                                when {
+                                    scanning -> "体检中 ${scanProgress.first}/${scanProgress.second}"
+                                    repairing -> "重建中 ${repairProgress.first}/${repairProgress.second}"
+                                    scanError != null -> "体检失败"
+                                    rows.isEmpty() -> "没有发现本工具产物"
+                                    else -> "需修复 ${repairNeeded.size}" +
+                                        (if (unknown.isNotEmpty()) " · 待确认 ${unknown.size}" else "") +
+                                        (if (noLocation.isNotEmpty()) " · 无位置 ${noLocation.size}" else "") +
+                                        (if (unreadable.isNotEmpty()) " · 读失败 ${unreadable.size}" else "") +
+                                        " · 已正常 ${okRows.size}"
+                                },
+                                style = glassSubtitleStyle()
+                            )
+                            if (!scanning && selectable.isNotEmpty()) {
+                                Text(
+                                    "已选 ${selected.size} 张",
+                                    style = TextStyle(fontSize = DesignTokens.BodySmall),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        if (!scanning) {
+                            GlassIconTile(
+                                size = 36.dp,
+                                onClick = { startScan() },
+                                contentDescription = "重新扫描"
+                            ) {
+                                Icon(Icons.Filled.Refresh, null,
+                                    modifier = Modifier.size(17.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            GlassIconTile(
+                                size = 36.dp,
+                                onClick = if (rows.isNotEmpty()) ({ exportReport() }) else null,
+                                contentDescription = "导出报告"
+                            ) {
+                                Icon(Icons.Filled.Share, null,
+                                    modifier = Modifier.size(17.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    if (!scanning && rows.isNotEmpty()) {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable { reportWithCoords = !reportWithCoords }
+                                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = reportWithCoords,
+                                onCheckedChange = { reportWithCoords = it }
+                            )
+                            Text(
+                                "报告包含精确坐标（默认脱敏）",
+                                style = TextStyle(fontSize = DesignTokens.BodySmall),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-                    LocationContentState.Error -> GlassEmptyErrorState(
-                        title = "体检扫描失败",
-                        description = scanError.orEmpty(),
-                        modifier = Modifier.fillMaxSize(),
-                        error = true,
-                        actionLabel = "重试",
-                        onAction = { startScan() }
-                    )
-                    LocationContentState.Empty -> GlassEmptyErrorState(
-                        title = if (okRows.isEmpty()) "没有发现本工具产物"
-                        else "全部 ${okRows.size} 张产物的位置都正常",
-                        description = if (okRows.isEmpty()) "" else
-                            "「需修复」= 相册里不显示位置的照片；判定基于文件坐标" +
-                                (if (outcome?.calibration?.isUsable == true) "与媒体库行坐标"
-                                else "（本机媒体库坐标列读不出，行坐标未能核对）"),
-                        modifier = Modifier.fillMaxSize(),
-                        actionLabel = if (okRows.isNotEmpty()) {
-                            if (showOk) "收起已正常列表" else "查看已正常列表"
-                        } else null,
-                        onAction = if (okRows.isNotEmpty()) {{ showOk = !showOk }} else null
-                    )
-                    LocationContentState.Content -> LocContentView(
-                        entries = entries,
-                        selected = selected,
-                        listMode = listMode,
-                        gridState = gridState,
-                        onToggleRow = { row ->
-                            val key = row.uri.toString()
-                            selected = if (key in selected) selected - key else selected + key
+                    val contentState = when {
+                        scanning -> LocationContentState.Loading
+                        scanError != null -> LocationContentState.Error
+                        repairNeeded.isEmpty() && noLocation.isEmpty() && unknown.isEmpty() &&
+                            unreadable.isEmpty() -> LocationContentState.Empty
+                        else -> LocationContentState.Content
+                    }
+                    StateCrossfade(
+                        targetState = contentState,
+                        modifier = Modifier.fillMaxSize().weight(1f),
+                        label = "locationContent"
+                    ) { current ->
+                        when (current) {
+                        LocationContentState.Loading -> Box(
+                            Modifier.fillMaxSize(), contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                GlassLoadingSkeleton(Modifier.width(180.dp))
+                                Spacer(Modifier.height(14.dp))
+                                Text(
+                                    "正在逐张体检（文件坐标 + 媒体库行坐标），已发现 ${scanProgress.third} 张",
+                                    style = TextStyle(fontSize = DesignTokens.BodySmall),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
-                    )
-                }
+                        LocationContentState.Error -> GlassEmptyErrorState(
+                            title = "体检扫描失败",
+                            description = scanError.orEmpty(),
+                            modifier = Modifier.fillMaxSize(),
+                            error = true,
+                            actionLabel = "重试",
+                            onAction = { startScan() }
+                        )
+                        LocationContentState.Empty -> GlassEmptyErrorState(
+                            title = if (okRows.isEmpty()) "没有发现本工具产物"
+                            else "全部 ${okRows.size} 张产物的位置都正常",
+                            description = if (okRows.isEmpty()) "" else
+                                "「需修复」= 相册里不显示位置的照片；判定基于文件坐标" +
+                                    (if (outcome?.calibration?.isUsable == true) "与媒体库行坐标"
+                                    else "（本机媒体库坐标列读不出，行坐标未能核对）"),
+                            modifier = Modifier.fillMaxSize(),
+                            actionLabel = if (okRows.isNotEmpty()) {
+                                if (showOk) "收起已正常列表" else "查看已正常列表"
+                            } else null,
+                            onAction = if (okRows.isNotEmpty()) {{ showOk = !showOk }} else null
+                        )
+                        LocationContentState.Content -> LocContentView(
+                            entries = entries,
+                            selected = selected,
+                            listMode = listMode,
+                            gridState = gridState,
+                            onToggleRow = { row ->
+                                val key = row.uri.toString()
+                                selected = if (key in selected) selected - key else selected + key
+                            }
+                        )
+                    }
+                    }
                 }
             }
         }
         }
 
-        // ── 底部玻璃 Dock：空闲（三按钮）/ 重建中（进度条）──
+        // ── 底部操作：空闲时只保留主修复浮岛，重建中切为进度条 ──
         if (locationGranted) {
-            HazeGlassCard(
-                hazeState = hazeState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .fillMaxWidth(),
-                radius = DesignTokens.DockRadius,
-                contentPadding = PaddingValues(DesignTokens.DockPadding)
-            ) {
-                if (repairing) {
+            if (repairing) {
+                HazeGlassCard(
+                    hazeState = hazeState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .fillMaxWidth(),
+                    radius = DesignTokens.DockRadius,
+                    contentPadding = PaddingValues(DesignTokens.DockPadding)
+                ) {
                     val done = repairProgress.first
                     val total = repairProgress.second
                     Text(
                         "已重建 $done/$total" + (repairCurrent?.let { " · $it" } ?: ""),
-                        style = TextStyle(fontSize = 12.sp),
+                        style = TextStyle(fontSize = DesignTokens.BodySmall),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )
@@ -574,50 +604,19 @@ fun LocationRecoveryScreen(
                         progress = if (total > 0) done.toFloat() / total else 0f,
                         height = 5.dp, active = true
                     )
-                } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                            .clickable { reportWithCoords = !reportWithCoords }
-                            .padding(vertical = 2.dp)
-                    ) {
-                        Checkbox(
-                            checked = reportWithCoords,
-                            onCheckedChange = { reportWithCoords = it }
-                        )
-                        Text(
-                            "报告包含精确坐标（默认脱敏）",
-                            style = TextStyle(fontSize = 12.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        GlassOutlineButton(
-                            text = "重新扫描",
-                            color = if (!scanning) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.weight(1f),
-                            onClick = { if (!scanning) startScan() }
-                        )
-                        GlassOutlineButton(
-                            text = "导出报告",
-                            color = if (!scanning && rows.isNotEmpty())
-                                MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.weight(1f),
-                            onClick = { if (!scanning && rows.isNotEmpty()) exportReport() }
-                        )
-                        GlassOutlineButton(
-                            // 文案保持单行宽度（组件已兜底 maxLines=1，这里同步缩短）
-                            text = "修复（${selected.size}）",
-                            color = if (selected.isNotEmpty() && !scanning)
-                                MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.weight(1f),
-                            onClick = { if (selected.isNotEmpty() && !scanning) confirm = true }
-                        )
-                    }
                 }
+            } else {
+                GlossyButton(
+                    text = "修复（${selected.size}）",
+                    onClick = { if (selected.isNotEmpty() && !scanning) confirm = true },
+                    enabled = selected.isNotEmpty() && !scanning,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(16.dp)
+                        .width(170.dp)
+                        .testTag("locationRepairButton")
+                )
             }
         }
     }
@@ -886,7 +885,7 @@ private fun LocContentView(
             // 底部留出整块 Dock 的高度：产物缩略图很鲜艳，从半透明 Dock 底下滚过会糊成
             // 一片彩色，按钮上的字也跟着花掉
             contentPadding = PaddingValues(
-                start = 12.dp, end = 12.dp, top = 4.dp, bottom = 184.dp)
+                start = 12.dp, end = 12.dp, top = 4.dp, bottom = 220.dp)
         ) {
             entries.forEachIndexed { index, entry ->
                 when (entry) {
@@ -1193,11 +1192,49 @@ private fun ViewModeGlyph(listMode: Boolean) {
     }
 }
 
+/** 下方列表抽屉：顶部圆角、内容面更实，地图与列表形成明确层级。 */
+@Composable
+private fun LocationListSheet(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val dark = isDarkGlass()
+    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val base = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
+    Box(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        base.copy(alpha = if (dark) 0.86f else 0.90f),
+                        base.copy(alpha = if (dark) 0.74f else 0.78f)
+                    )
+                )
+            )
+            .border(
+                1.dp,
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (dark) 0.22f else 0.85f),
+                        Color.White.copy(alpha = if (dark) 0.05f else 0.30f)
+                    )
+                ),
+                shape
+            )
+    ) {
+        content()
+    }
+}
+
 /** 位置分布卡：标题行 + 投影画布（图钉可点，交给系统地图）+ 比例尺与离线说明 */
 @Composable
 private fun LocationMapCard(
     rows: List<LocationDisplayRepair.HealthRow>,
-    onOpenPoint: (Double, Double, String) -> Unit
+    onOpenPoint: (Double, Double, String) -> Unit,
+    modifier: Modifier = Modifier,
+    mapHeight: Dp = 132.dp
 ) {
     val points = remember(rows) {
         rows.mapNotNull { r -> r.probe.best?.let { GeoPoint(it.first, it.second) } }
@@ -1209,21 +1246,21 @@ private fun LocationMapCard(
     GlassCard(
         radius = DesignTokens.CardRadius,
         contentPadding = PaddingValues(DesignTokens.CardContentPadding),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "位置分布",
-                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                if (points.isEmpty()) "暂无可读坐标" else "${points.size} / ${rows.size} 张可定位",
-                fontSize = DesignTokens.SectionSub,
-                color = muted,
-                modifier = Modifier.weight(1f)
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "位置分布",
+                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    if (points.isEmpty()) "暂无可读坐标" else "${points.size} / ${rows.size} 张可定位",
+                    fontSize = DesignTokens.SectionSub,
+                    color = muted
+                )
+            }
             if (points.isNotEmpty()) {
                 Text(
                     "在地图中打开",
@@ -1255,7 +1292,7 @@ private fun LocationMapCard(
             BoxWithConstraints(
                 Modifier
                     .fillMaxWidth()
-                    .height(132.dp)
+                    .height(mapHeight)
                     .clip(continuousShape(16.dp))
                     .background(
                         Brush.linearGradient(listOf(
@@ -1315,7 +1352,7 @@ private fun LocationMapCard(
                         if (c.count > 1) {
                             Text(
                                 "${c.count}",
-                                fontSize = 9.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = onPrimary
                             )
@@ -1335,11 +1372,11 @@ private fun LocationMapCard(
                             .background(muted.copy(alpha = 0.55f))
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(formatDistance(layout.metersPerBar), fontSize = 10.sp, color = muted)
+                    Text(formatDistance(layout.metersPerBar), fontSize = 12.sp, color = muted)
                 }
                 Text(
-                    "离线示意 · 点图钉看地图",
-                    fontSize = 10.sp,
+                    if (LocalDensity.current.fontScale >= 1.3f) "离线示意" else "离线示意 · 点图钉看地图",
+                    fontSize = 12.sp,
                     color = muted.copy(alpha = 0.85f),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)

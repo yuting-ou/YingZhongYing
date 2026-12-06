@@ -10,6 +10,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,10 +25,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -35,6 +39,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -62,12 +68,18 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -118,6 +130,13 @@ fun FixTimeScreen(
         derivedStateOf { selected.mapTo(HashSet<Long>()) { it.id } }
     }
     val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
+    val prefs = LocalContext.current.getSharedPreferences("vliveconvert", 0)
+    var viewMode by remember { mutableStateOf(prefs.getString("fix_time_view_mode", "list") ?: "list") }
+    fun setViewMode(mode: String) {
+        viewMode = mode
+        prefs.edit().putString("fix_time_view_mode", mode).apply()
+    }
 
     // 修复完成后清空选择
     LaunchedEffect(selectionReset) {
@@ -133,6 +152,7 @@ fun FixTimeScreen(
     val results = state?.results
     val total = state?.total ?: 0
     val reduceMotion = LocalReduceMotion.current
+    val contentBottomPadding = if (LocalDensity.current.fontScale >= 1.3f) 270.dp else 190.dp
     val scanProgress by produceState(0 to false, state) {
         val s = state ?: return@produceState // 无相册：不轮询（否则永不完成、每 200ms 空转）
         while (true) {
@@ -174,7 +194,7 @@ fun FixTimeScreen(
         }
     }
 
-    GlassScrollPauseScope(gridState) {
+    GlassScrollPauseScope(gridState, listState) {
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
@@ -209,7 +229,20 @@ fun FixTimeScreen(
                         letterSpacing = DesignTokens.TitleSubpageTracking,
                         color = MaterialTheme.colorScheme.onBackground)
                 )
-                Text("按文件名中的拍摄时间修正「修改时间」", style = glassSubtitleStyle())
+                Text(
+                    if (LocalDensity.current.fontScale >= 1.3f) "按拍摄时间校正修改时间"
+                    else "按文件名中的拍摄时间修正「修改时间」",
+                    style = glassSubtitleStyle()
+                )
+            }
+            Spacer(Modifier.size(12.dp))
+            GlassIconTile(
+                size = 38.dp,
+                modifier = Modifier.align(Alignment.Top).testTag("fixTimeViewToggle"),
+                onClick = { setViewMode(if (viewMode == "grid") "list" else "grid") },
+                contentDescription = if (viewMode == "grid") "切换为列表" else "切换为网格"
+            ) {
+                FixTimeViewModeGlyph(viewMode == "list")
             }
         }
         // 相册 chip 横滑条
@@ -317,18 +350,19 @@ fun FixTimeScreen(
                     description = "仅列出「修改时间」与拍摄时间不一致的单文件实况\n已一致的不会出现",
                     modifier = Modifier.fillMaxSize().padding(bottom = 48.dp)
                 )
-                FixTimeContentState.Content -> LazyVerticalGrid(
+                FixTimeContentState.Content -> if (viewMode == "grid") {
+                    LazyVerticalGrid(
                     state = gridState,
                     // 2 列（而非 3 列）：每格要放「文件名 + 现 + 目标」三行小字，
                     // 3 列时格宽仅约 136dp、文字被迫压到 9sp，偏小；2 列下约 204dp、可读性明显更好
                     columns = GridCells.Fixed(2),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().testTag("fixTimeGrid"),
                     // 全局栅格：照片左缘与顶栏标题、卡片正文同在 16dp 竖线上
                     // （此前这一页是 2dp，照片几乎贴边，与选择器页的 16dp 差 14dp）
                     contentPadding = PaddingValues(
                         start = DesignTokens.ScreenHMargin,
                         end = DesignTokens.ScreenHMargin,
-                        bottom = 190.dp),
+                        bottom = contentBottomPadding),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
@@ -400,6 +434,75 @@ fun FixTimeScreen(
                         }
                     }
                 }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize().testTag("fixTimeList"),
+                        contentPadding = PaddingValues(
+                            start = DesignTokens.ScreenHMargin,
+                            end = DesignTokens.ScreenHMargin,
+                            bottom = contentBottomPadding
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for ((dk, groupItems) in gridGroups) {
+                            stickyHeader(key = "list_hdr_$dk") {
+                                val allSel = groupItems.all { it.id in selectedIds }
+                                val someSel = groupItems.any { it.id in selectedIds }
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.94f))
+                                        .padding(start = 0.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        dateLabel(groupTime(groupItems.first())),
+                                        style = TextStyle(
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    CircleTriCheckbox(
+                                        state = when {
+                                            allSel -> ToggleableState.On
+                                            someSel -> ToggleableState.Indeterminate
+                                            else -> ToggleableState.Off
+                                        },
+                                        modifier = Modifier.offset(x = 5.dp),
+                                        onClick = { toggleGroup(groupItems) }
+                                    )
+                                }
+                            }
+                            items(groupItems, key = { it.key }) { item ->
+                                FixTimeRow(
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = if (reduceMotion) null
+                                        else tween(200, easing = EaseOutStrong),
+                                        placementSpec = if (reduceMotion) null else spring(
+                                            dampingRatio = 0.9f, stiffness = 380f),
+                                        fadeOutSpec = if (reduceMotion) null else tween(140)
+                                    ),
+                                    item = item,
+                                    selected = item.id in selectedIds,
+                                    onToggle = { toggleItem(item) }
+                                )
+                            }
+                        }
+                        if (scanning && total > 0) {
+                            item {
+                                Box(
+                                    Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(strokeWidth = 3.dp)
+                                }
+                            }
+                        }
+                    }
+                }
                 }
             }
         }
@@ -411,6 +514,7 @@ fun FixTimeScreen(
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
+                .testTag("fixTimeBottomBar")
         ) {
             HazeGlassCard(
                 hazeState = hazeState,
@@ -440,11 +544,124 @@ fun FixTimeScreen(
                 }
                 GlossyButton(
                     text = if (isFixing) "修复中…" else "修复所选时间",
-                    onClick = { onFix(selected.toList()) }
+                    onClick = { onFix(selected.toList()) },
+                    modifier = Modifier.testTag("fixTimeFixButton")
                 )
             }
         }
     }
+    }
+}
+
+@Composable
+private fun FixTimeRow(
+    modifier: Modifier = Modifier,
+    item: MediaItem,
+    selected: Boolean,
+    onToggle: () -> Unit
+) {
+    val resolver = LocalContext.current.contentResolver
+    val currentMs = remember(item.key) {
+        try { File(item.path).lastModified() } catch (_: Exception) { 0L }
+    }
+    val currentText = formatCurrentTime(currentMs)
+    val targetText = targetTimeText(item)
+    val shape = continuousShape(18.dp)
+
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 84.dp)
+            .glassSurface(18.dp)
+            .then(
+                if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
+                else Modifier
+            )
+            .selectable(selected = selected, role = Role.Checkbox, onClick = onToggle)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("fixTimeListRow"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(64.dp)
+                .clip(continuousShape(14.dp))
+                .testTag("fixTimeRowThumbnail")
+        ) {
+            MediaThumbnail(item.uri, resolver, Modifier.fillMaxSize())
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(
+            Modifier.weight(1f).testTag("fixTimeRowText"),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                item.name,
+                style = TextStyle(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                maxLines = if (LocalDensity.current.fontScale >= 1.3f) 2 else 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "当前 $currentText",
+                style = TextStyle(fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "目标 $targetText",
+                style = TextStyle(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (targetText == "无时间") MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.primary
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        CircleTriCheckbox(
+            state = if (selected) ToggleableState.On else ToggleableState.Off,
+            onClick = null
+        )
+    }
+}
+
+/** 视图切换图标：画目标形态，保持与找回位置页一致。 */
+@Composable
+private fun FixTimeViewModeGlyph(listMode: Boolean) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(Modifier.size(16.dp)) {
+        val stroke = 1.7.dp.toPx()
+        if (listMode) {
+            val gap = 1.6.dp.toPx()
+            val cellW = (size.width - gap) / 2f
+            val cellH = (size.height - gap) / 2f
+            val radius = 1.4.dp.toPx()
+            for (row in 0..1) for (col in 0..1) {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(col * (cellW + gap), row * (cellH + gap)),
+                    size = Size(cellW, cellH),
+                    cornerRadius = CornerRadius(radius, radius),
+                    style = Stroke(stroke)
+                )
+            }
+        } else {
+            listOf(0.2f, 0.5f, 0.8f).forEach { fraction ->
+                drawLine(
+                    color = color,
+                    start = Offset(0f, fraction * size.height),
+                    end = Offset(size.width, fraction * size.height),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
     }
 }
 
