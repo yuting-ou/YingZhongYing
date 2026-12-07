@@ -1,7 +1,6 @@
 package com.vliveconvert.app.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1185,7 +1184,7 @@ fun GlossyButton(
                 enabled = enabled,
                 role = Role.Button,
                 interactionSource = interaction,
-                indication = LocalIndication.current) { onClick() },
+                indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(
@@ -1219,7 +1218,7 @@ fun GlassOutlineButton(
             .clickable(
                 role = Role.Button,
                 interactionSource = interaction,
-                indication = LocalIndication.current) { onClick() },
+                indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         // 单行约束：胶囊按钮高度固定 48dp，文本换行会把按钮撑破 Dock（真机截图
@@ -1271,7 +1270,7 @@ fun GlassPill(
                 .height(DesignTokens.PillHeight)
                 .glassSurface(radius = DesignTokens.PillRadius)
                 .then(if (onClick != null) Modifier.clickable(
-                    onClick = onClick, indication = LocalIndication.current,
+                    onClick = onClick, indication = null,
                     interactionSource = remember { MutableInteractionSource() })
                 else Modifier),
             contentAlignment = Alignment.Center

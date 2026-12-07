@@ -14,7 +14,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -494,8 +493,23 @@ fun MainScreen(
                                     panelBottomPx = it.positionInRoot().y + it.size.height
                                 }
                         ) {
-                            if (viewMode == "grid") {
-                                LazyVerticalGrid(
+                            AnimatedContent(
+                                targetState = viewMode,
+                                transitionSpec = {
+                                    if (reduceMotion) {
+                                        fadeIn(snap()) togetherWith fadeOut(snap())
+                                    } else {
+                                        (fadeIn(tween(240, easing = EaseOutStrong)) + scaleIn(
+                                            initialScale = 0.96f,
+                                            animationSpec = tween(240, easing = EaseOutStrong))) togetherWith
+                                            (fadeOut(tween(160)) + scaleOut(
+                                                targetScale = 0.96f, animationSpec = tween(160)))
+                                    }
+                                },
+                                label = "viewModeSwitch"
+                            ) { mode ->
+                                if (mode == "grid") {
+                                    LazyVerticalGrid(
                                     columns = GridCells.Fixed(3),
                                     state = gridState,
                                     modifier = Modifier.fillMaxWidth().heightIn(max = listMaxHeight)
@@ -544,6 +558,7 @@ fun MainScreen(
                                         )
                                     }
                                 }
+                            }
                             }
                         }
                     }
@@ -892,7 +907,7 @@ private fun EmptyState(onAdd: () -> Unit) {
                 .semantics(mergeDescendants = true) { contentDescription = "添加照片" }
                 .clickable(
                     interactionSource = addInteraction,
-                    indication = LocalIndication.current,
+                    indication = null,
                     onClick = onAdd
                 ),
             contentAlignment = Alignment.Center

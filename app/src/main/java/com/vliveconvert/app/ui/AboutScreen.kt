@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -308,6 +309,7 @@ private fun DisclosureHeader(
     expanded: Boolean,
     onToggle: () -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp)) {
             Text(
@@ -324,7 +326,7 @@ private fun DisclosureHeader(
             Modifier
                 .heightIn(min = 48.dp)
                 .clip(continuousShape(10.dp))
-                .clickable(role = Role.Button, onClick = onToggle)
+                .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onToggle)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -338,11 +340,12 @@ private fun DisclosureHeader(
 
 @Composable
 private fun AboutLinkRow(title: String, url: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
     Column(
         Modifier
             .fillMaxWidth()
             .clip(continuousShape(10.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(vertical = 6.dp)
     ) {
         Text(
@@ -362,11 +365,12 @@ private fun AboutLinkRow(title: String, url: String, onClick: () -> Unit) {
 
 @Composable
 private fun ThirdPartyRow(title: String, subtitle: String, url: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
     Column(
         Modifier
             .fillMaxWidth()
             .clip(continuousShape(10.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(vertical = 6.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)
     ) {

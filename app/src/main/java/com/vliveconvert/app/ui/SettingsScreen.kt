@@ -46,7 +46,6 @@ import androidx.compose.material3.Text
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -55,6 +54,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.vliveconvert.app.ui.clickableNoRipple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -565,7 +565,7 @@ private fun SettingsToolCard(
     SettingsCard(modifier
         .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
         .clip(continuousShape(28.dp))
-        .clickable(interactionSource = interaction, indication = LocalIndication.current,
+        .clickable(interactionSource = interaction, indication = null,
             role = Role.Button, onClick = onClick)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             SettingsGlyph(icon, accent)
@@ -598,7 +598,7 @@ private fun SettingsToggleCard(
         .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
         .clip(continuousShape(28.dp))
         .toggleable(value = checked, enabled = enabled, role = Role.Switch,
-            interactionSource = interaction, indication = LocalIndication.current,
+            interactionSource = interaction, indication = null,
             onValueChange = onToggle)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             SettingsGlyph(icon, if (enabled) primary else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -621,7 +621,7 @@ private fun SettingsLinkCard(title: String, description: String, onClick: () -> 
     SettingsCard(Modifier
         .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
         .clip(continuousShape(28.dp))
-        .clickable(interactionSource = interaction, indication = LocalIndication.current,
+        .clickable(interactionSource = interaction, indication = null,
             role = Role.Button, onClick = onClick)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -760,7 +760,7 @@ private fun GlassChip(
             .border(1.dp, primary.copy(alpha = if (dark) 0.30f else 0.22f), CircleShape)
             .clickable(
                 interactionSource = interaction,
-                indication = LocalIndication.current,
+                indication = null,
                 role = Role.Button,
                 onClick = onClick
             )
@@ -838,12 +838,18 @@ private fun <T> GlassSegmented(
         Row(Modifier.fillMaxSize()) {
             options.forEach { option ->
                 val isSelected = option == selected
+                val optionInteraction = remember(option) { MutableInteractionSource() }
                 Box(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .clickable(role = Role.Button) { onSelect(option) }
+                        .clickable(
+                            interactionSource = optionInteraction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = { onSelect(option) }
+                        )
                         .semantics(mergeDescendants = true) {
                             contentDescription = description(option)
                             // 读屏据此播报「已选中」：分段控件里哪一档生效的可见信号

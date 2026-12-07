@@ -141,8 +141,9 @@ private val PickPhotoIcon: ImageVector = ImageVector.Builder(
 /**
  * 主界面液态玻璃底栏：三槽 + 按住冒出的可拖动玻璃透镜。
  *
- * 透镜在内容**上方**：按住时盖住底栏，内部重绘一份 1.18× 的底栏内容（图标/主键一起放大），
- * 同时保留 Backdrop 的真实折射 + 一圈 RGB 色散彩虹边；手势是直接跟手 + 松手欠阻尼吸附。
+ * 透镜在内容**上方**：按住时盖住底栏，内部重绘一份放大的底栏内容（图标/主键一起放大），
+ * 同时保留 Backdrop 的真实折射 + 一圈 RGB 色散彩虹边；手势是直接跟手（越界橡皮筋阻尼），
+ * 松手一次轻微回弹即定（不长荡），收缩与回位并发、退场比入场快。
  */
 @Composable
 internal fun LiquidDock(
@@ -261,7 +262,9 @@ internal fun LiquidDock(
                             lensAmount.animateTo(
                                 1f,
                                 if (reduceMotion) snap()
-                                else spring(dampingRatio = 0.66f, stiffness = 460f)
+                                // 放大镜要「啪」地弹出，不是果冻：接近临界阻尼 + 高刚度，
+                                // 轻微回弹一次即定（0.66/460 会荡两三下，手感发飘）
+                                else spring(dampingRatio = 0.82f, stiffness = 520f)
                             )
                         }
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -282,7 +285,13 @@ internal fun LiquidDock(
                                 ((x - lastX) / dt) * 0.35f
                             lastX = x
                             lastAt = now
-                            lensX = x.coerceIn(minLensX, maxLensX)
+                            // 越界按 1/3 跟手：像被橡皮筋拽住，而不是撞上隐形墙
+                            // （iOS 列表边界的手感）；回弹由松手弹簧自动收回界内
+                            lensX = when {
+                                x < minLensX -> minLensX - (minLensX - x) / 3f
+                                x > maxLensX -> maxLensX + (x - maxLensX) / 3f
+                                else -> x
+                            }
                             val hovered = nearest(x)
                             if (hovered != hoverSlot) {
                                 hoverSlot = hovered
@@ -303,15 +312,20 @@ internal fun LiquidDock(
                                 animate(
                                     initialValue = lensX,
                                     targetValue = targetX,
-                                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 300f),
-                                    initialVelocity = velocity
+                                    // 0.55/300 是「果冻荡回」：快速轻甩后透镜来回晃好几秒。
+                                    // 提到 0.75/380：一次轻微回弹即定，带速度也稳
+                                    animationSpec = spring(dampingRatio = 0.75f, stiffness = 380f),
+                                    // 钳制极端甩速：再快也只按这个上限衰减，避免过冲环
+                                    initialVelocity = velocity.coerceIn(-3000f, 3000f)
                                 ) { v, _ -> lensX = v }
                             }
+                            // 收缩与回位**并发**（此前 delay(70) 顺序执行：松手后要等回位
+                            // 走完再等 70ms 才收，离场比入场慢近三倍——「赖着不走」的根源）。
+                            // 0.80/480：约 200ms 收完，比入场更快，退场干脆
                             scope.launch {
-                                delay(70)
                                 lensAmount.animateTo(
                                     0f,
-                                    spring(dampingRatio = 0.72f, stiffness = 420f)
+                                    spring(dampingRatio = 0.80f, stiffness = 480f)
                                 )
                             }
                         }
@@ -484,8 +498,10 @@ private fun BoxScope.LensOverlay(
                 .width(rowWidthDp)
                 .height(72.dp)
                 .graphicsLayer {
-                    scaleX = 1.10f
-                    scaleY = 1.10f
+                    // 1.14×：透镜要读得出「放大镜」——1.10 太弱、看着像普通玻璃片。
+                    // 围绕透镜中心缩放：正下方那个槽的内容原地放大，邻槽内容被推开
+                    scaleX = 1.14f
+                    scaleY = 1.14f
                     transformOrigin = TransformOrigin(
                         (lensX / rowWidthPx).coerceIn(0f, 1f),
                         0.5f

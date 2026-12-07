@@ -1163,7 +1163,7 @@ private fun GridCell(
         modifier
             .aspectRatio(1f)
             .clip(continuousShape(12.dp))
-            .clickable(onClick = onToggle)
+            .clickableNoRipple(onClick = onToggle)
     ) {
         // 内层图片：中心缩放 + 圆角/边框动画
         Box(

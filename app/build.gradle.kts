@@ -22,8 +22,8 @@ android {
         applicationId = "com.yutingou.yingzhongying"
         minSdk = 34
         targetSdk = 37
-        versionCode = 153
-        versionName = "2.9.1-test8"
+        versionCode = 154
+        versionName = "2.9.1-test9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 只打 arm64（vivo 真机）与 x86_64（模拟器），减少 so 体积（对齐 ZLivePhoto）
@@ -185,6 +185,9 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
+    // 1.4.x 的 saveAttributes 会改写 EXIF APP1 之后的段（GainMap/streamdata 区域），
+    // 破坏「转换产物字节零改动」的核心承诺（GpsInjectionFormRegressionTest 实测红）。
+    // 锁回 1.3.7：待专门评估 1.4.x 重写行为后再升。
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     // 真实背景采样模糊（液态玻璃）：GitHub chrisbanes/haze，Apache-2.0。
     // 1.6.10 用 Kotlin 2.1/Compose 1.8 构建，与本项目 Kotlin 2.2.10 兼容
@@ -198,21 +201,21 @@ dependencies {
     // 类路径，显式声明以供 continuousShape() 引用（Gradle 去重，不会与 backdrop 重复打包）
     implementation("io.github.kyant0:shapes:1.2.0")
     // 启动动画接管：最短停留让品牌动画播完（Android 12+ 系统 splash）
-    implementation("androidx.core:core-splashscreen:1.0.1")
+    implementation("androidx.core:core-splashscreen:1.2.0")
     implementation(libs.androidx.lifecycle.runtime.ktx)
     testImplementation(libs.junit)
     // JVM 单测替换 android.jar 的 org.json stub（stub 全部方法抛异常）为真实实现
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20260814")
     // UI / Activity 层测试：在 JVM 上跑真实 Android 框架（此前该层完全无测试，
     // v1.3.1「点击开始转换闪退」正是发生在这层；单测只覆盖 core/ 转换管道）
-    testImplementation("org.robolectric:robolectric:4.17")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.test:core:1.6.1")
     // 协程测试：Dispatchers.setMain 用测试调度器接管 Main。
     // 必要性：扫描器的状态复位在 withContext(Main) 内，而 Dispatchers.Main 会在
     // 首个 Robolectric 测试沙箱里被静态绑定到那个沙箱的 Looper——整套测试一起跑时
     // 后续用例的 idle() 推不动它，导致用例偶发失败。接管后完全确定、不依赖 Looper。
     // 版本与解析出的 kotlinx-coroutines-core 对齐
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     // Compose 截图测试（Robolectric 原生图形下渲染为位图）：本机没有真机/模拟器（无 KVM），
     // 这是唯一能「看到」真实渲染结果的手段，用于 UI 设计改进的目视验证
     testImplementation(libs.androidx.compose.ui.test.junit4)

@@ -62,6 +62,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.vliveconvert.app.ui.clickableNoRipple
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -654,7 +655,7 @@ private fun AlbumChip(album: AlbumInfo, selected: Boolean, onClick: () -> Unit) 
             .clip(shape)
             .background(fill)
             .border(1.dp, Color.White.copy(alpha = if (dark) 0.28f else 0.65f), shape)
-            .clickable(onClick = onClick)
+            .clickableNoRipple(onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -749,7 +750,7 @@ private fun FixCell(
         modifier
             .aspectRatio(1f)
             .clip(continuousShape(12.dp))
-            .clickable(onClick = onToggle)
+            .clickableNoRipple(onClick = onToggle)
     ) {
         Box(
             Modifier

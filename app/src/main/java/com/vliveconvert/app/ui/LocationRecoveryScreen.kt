@@ -76,6 +76,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.vliveconvert.app.ui.clickableNoRipple
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -761,7 +763,7 @@ private fun RecoveryGridCell(
         Modifier
             .aspectRatio(1f)
             .clip(continuousShape(DesignTokens.CellRadius))
-            .clickable(enabled = selectable, onClick = onToggle)
+            .clickableNoRipple(enabled = selectable, onClick = onToggle)
     ) {
         Box(
             Modifier
@@ -1214,6 +1216,7 @@ private fun LocationMapCard(
     val onPrimary = if (primary.luminance() > 0.42f) MaterialTheme.colorScheme.onPrimary
     else Color.White
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val interaction = remember { MutableInteractionSource() }
     GlassCard(
         radius = DesignTokens.CardRadius,
         contentPadding = PaddingValues(DesignTokens.CardContentPadding),
@@ -1239,7 +1242,7 @@ private fun LocationMapCard(
                     color = primary,
                     modifier = Modifier
                         .clip(continuousShape(8.dp))
-                        .clickable(role = Role.Button) {
+                        .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
                             onOpenPoint(
                                 points.map { it.lat }.average(),
                                 points.map { it.lon }.average(),

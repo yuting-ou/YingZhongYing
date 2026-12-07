@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.vliveconvert.app.ui.clickableNoRipple
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -705,7 +706,7 @@ private fun BrokenRow(
             Modifier
                 .size(46.dp)
                 .clip(continuousShape(12.dp))
-                .clickable(onClick = onPreview)
+                .clickableNoRipple(onClick = onPreview)
                 .semantics { contentDescription = "预览 ${item.name}" }
         ) {
             MediaThumbnail(item.uri, resolver, Modifier.fillMaxSize())
