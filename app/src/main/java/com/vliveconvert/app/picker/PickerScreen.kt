@@ -139,12 +139,12 @@ import com.vliveconvert.app.ui.glassBackdropSource
 import com.vliveconvert.app.ui.glassSurface
 import com.vliveconvert.app.ui.glassWallpaper
 import com.vliveconvert.app.ui.rememberGlassHazeState
-import com.vliveconvert.app.ui.rememberPressScale
 import dev.chrisbanes.haze.HazeState
 import com.vliveconvert.app.ui.motion.MotionTokens
 import com.vliveconvert.app.ui.theme.DesignTokens
 import com.vliveconvert.app.ui.MediaThumbnail
 import com.vliveconvert.app.ui.clickableNoRipple
+import com.vliveconvert.app.ui.rememberPressWobble
 import com.vliveconvert.app.ui.continuousShape
 import com.vliveconvert.app.ui.LocalReduceMotion
 import com.vliveconvert.app.ui.dateKey
@@ -860,7 +860,7 @@ private fun AlbumSheetRow(
     val resolver = LocalContext.current.contentResolver
     val reduceMotion = LocalReduceMotion.current
     val interaction = remember { MutableInteractionSource() }
-    val pressScale by rememberPressScale(interaction, pressedScale = 0.98f)
+    val pressScale = rememberPressWobble(interaction, pressedScale = 0.98f)
     val selectedScale by animateFloatAsState(
         targetValue = if (selected) 0.99f else 1f,
         animationSpec = if (reduceMotion) snap() else MotionTokens.Snappy,
@@ -877,8 +877,8 @@ private fun AlbumSheetRow(
             .fillMaxWidth()
             .testTag("album_chip_${album.bucketId}")
             .graphicsLayer {
-                scaleX = selectedScale * pressScale
-                scaleY = selectedScale * pressScale
+                scaleX = selectedScale * pressScale.x.value
+                scaleY = selectedScale * pressScale.y.value
             }
             .clip(continuousShape(12.dp))
             .background(background)
@@ -1026,7 +1026,7 @@ private fun AlbumGridPage(
 private fun PickerChip(text: String, active: Boolean, onClick: () -> Unit) {
     val reduceMotion = LocalReduceMotion.current
     val interaction = remember { MutableInteractionSource() }
-    val pressScale by rememberPressScale(interaction, pressedScale = 0.96f)
+    val pressScale = rememberPressWobble(interaction, pressedScale = 0.96f)
     val selectedScale by animateFloatAsState(
         targetValue = if (active) 0.98f else 1f,
         animationSpec = if (reduceMotion) snap() else MotionTokens.Snappy,
@@ -1041,8 +1041,8 @@ private fun PickerChip(text: String, active: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .graphicsLayer {
-                scaleX = selectedScale * pressScale
-                scaleY = selectedScale * pressScale
+                scaleX = selectedScale * pressScale.x.value
+                scaleY = selectedScale * pressScale.y.value
             }
             .heightIn(min = 48.dp)
             .clip(continuousShape(8.dp))
@@ -1288,15 +1288,15 @@ private fun GridCell(
         // 左上角放大镜：只开原图查看器，不改变勾选。
         // 与右上角勾选圈同一套几何：22dp 圆盘、内距 6dp，两者平行；触控区仍是 48dp
         val previewInteraction = remember { MutableInteractionSource() }
-        val previewScale by rememberPressScale(previewInteraction, pressedScale = 0.92f)
+        val previewScale = rememberPressWobble(previewInteraction, pressedScale = 0.92f)
         Box(
             Modifier
                 .align(Alignment.TopStart)
                 .padding(top = 6.dp, start = 6.dp)
                 .size(48.dp)
                 .graphicsLayer {
-                    scaleX = previewScale
-                    scaleY = previewScale
+                    scaleX = previewScale.x.value
+                    scaleY = previewScale.y.value
                     // 圆盘贴在 48dp 热区左上角，缩放围绕它转，别让图标在按下时往中心跑
                     transformOrigin = TransformOrigin(0.35f, 0.35f)
                 }

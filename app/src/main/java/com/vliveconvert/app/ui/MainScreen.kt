@@ -197,6 +197,8 @@ fun MainScreen(
     var listBottomPx by remember { mutableFloatStateOf(0f) }
     var panelBottomPx by remember { mutableFloatStateOf(0f) }
     var summaryTopPx by remember { mutableFloatStateOf(0f) }
+    // 清空滑动确认弹窗（liquid-glass 词汇）
+    var showSlideConfirm by remember { mutableStateOf(false) }
 
     // 滚动降成本（opt-in，默认关）：滚动期间临时降低玻璃采样，停手即恢复，观感不丢。
     // 滚动状态在 GlassScrollPauseScope 内读取——MainScreen 不随滚动起停重组
@@ -404,7 +406,9 @@ fun MainScreen(
                     InlineTextButton(
                         text = "清空",
                         contentColor = MaterialTheme.colorScheme.primary,
-                        onClick = onClearAll,
+                        // 破坏性动作走滑动确认（liquid-glass 词汇）：误触滑一半就回弹，
+                        // 滑满或一记轻甩才真的清空
+                        onClick = { showSlideConfirm = true },
                         style = TextStyle(fontSize = 14.sp)
                     )
                 }
@@ -592,6 +596,33 @@ fun MainScreen(
                 onSettings = onOpenSettings,
                 onOpenDetails = onShowStatusDetail
             )
+        }
+
+        // 滑动确认弹窗：清空前的液体手势闸门（liquid-glass 词汇）
+        if (showSlideConfirm) {
+            GlassDialog(
+                hazeState = hazeState,
+                onDismissRequest = { showSlideConfirm = false },
+                title = "清空待转换列表",
+                dismissLabel = "取消",
+                onDismissAction = { showSlideConfirm = false },
+                // 手势闸门：outside 点击区会让祖先 tap 探测器吃掉滑动手势，
+                // 关闭只走「取消」按钮与返回键
+                dismissOnOutside = false
+            ) {
+                GlassSlideToConfirm(
+                    instruction = "滑动清空",
+                    successLabel = "已清空",
+                    onConfirm = {
+                        showSlideConfirm = false
+                        onClearAll()
+                    }
+                )
+                Spacer(Modifier.height(10.dp))
+                Text("已转换的照片不受影响；清空后 10 秒内可撤销。",
+                    style = TextStyle(fontSize = 12.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
     }
@@ -896,13 +927,13 @@ private fun EmptyState(onAdd: () -> Unit) {
     ) {
         // 与启动图标同源的「双卡叠放」；整块可点，语义仍是「添加照片」
         val addInteraction = remember { MutableInteractionSource() }
-        val addScale by rememberPressScale(addInteraction, pressedScale = 0.95f)
+        val addScale by rememberPressWobble(addInteraction, pressedScale = 0.95f)
         Box(
             Modifier
                 .size(150.dp)
                 .graphicsLayer {
-                    scaleX = addScale
-                    scaleY = addScale
+                    scaleX = addScale.x.value
+                    scaleY = addScale.y.value
                 }
                 .semantics(mergeDescendants = true) { contentDescription = "添加照片" }
                 .clickable(

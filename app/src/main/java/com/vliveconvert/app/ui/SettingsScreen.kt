@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -59,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
@@ -561,9 +563,9 @@ private fun SettingsToolCard(
     }
     // 忙时仍交由业务回调解释原因，不把操作卡变成无反馈的死区。
     val interaction = remember { MutableInteractionSource() }
-    val pressScale by rememberPressScale(interaction)
+    val pressScale by rememberPressWobble(interaction)
     SettingsCard(modifier
-        .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+        .graphicsLayer { scaleX = pressScale.x.value; scaleY = pressScale.y.value }
         .clip(continuousShape(28.dp))
         .clickable(interactionSource = interaction, indication = null,
             role = Role.Button, onClick = onClick)) {
@@ -593,9 +595,9 @@ private fun SettingsToggleCard(
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val interaction = remember { MutableInteractionSource() }
-    val pressScale by rememberPressScale(interaction)
+    val pressScale by rememberPressWobble(interaction)
     SettingsCard(modifier
-        .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+        .graphicsLayer { scaleX = pressScale.x.value; scaleY = pressScale.y.value }
         .clip(continuousShape(28.dp))
         .toggleable(value = checked, enabled = enabled, role = Role.Switch,
             interactionSource = interaction, indication = null,
@@ -617,9 +619,9 @@ private fun SettingsToggleCard(
 @Composable
 private fun SettingsLinkCard(title: String, description: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val pressScale by rememberPressScale(interaction)
+    val pressScale by rememberPressWobble(interaction)
     SettingsCard(Modifier
-        .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+        .graphicsLayer { scaleX = pressScale.x.value; scaleY = pressScale.y.value }
         .clip(continuousShape(28.dp))
         .clickable(interactionSource = interaction, indication = null,
             role = Role.Button, onClick = onClick)) {
@@ -738,11 +740,11 @@ private fun GlassChip(
     val dark = isDarkGlass()
     val primary = MaterialTheme.colorScheme.primary
     val interaction = remember { MutableInteractionSource() }
-    val pressScale by rememberPressScale(interaction)
+    val pressScale by rememberPressWobble(interaction)
     Box(
         modifier
             .height(DesignTokens.InteractiveMinHeight)
-            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+            .graphicsLayer { scaleX = pressScale.x.value; scaleY = pressScale.y.value }
             .shadow(
                 8.dp, CircleShape, clip = false,
                 ambientColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.10f),
@@ -814,11 +816,27 @@ private fun <T> GlassSegmented(
             else spring(dampingRatio = 0.72f, stiffness = 420f),
             label = "glassSegment"
         )
+        // 旅行透镜（liquid-glass GlassLens 移植）：档位切换时滑块「过胀」——
+        // 4t(1-t) 在行程中点达峰 12%，像液体流过去而不是硬片平移；归位即复原
+        val travel = remember { Animatable(0f) }
+        LaunchedEffect(index) {
+            if (reduceMotion) travel.snapTo(1f)
+            else {
+                travel.snapTo(0f)
+                travel.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 380f))
+            }
+        }
         Box(
             Modifier
                 .offset(x = offset)
                 .width(segmentWidth)
                 .fillMaxHeight()
+                .graphicsLayer {
+                    val t = travel.value
+                    val swell = 4f * t * (1f - t)
+                    scaleX = 1f + 0.12f * swell
+                    scaleY = 1f + 0.12f * swell
+                }
                 .shadow(
                     6.dp, CircleShape, clip = false,
                     ambientColor = Color.Black.copy(alpha = if (dark) 0.34f else 0.10f),

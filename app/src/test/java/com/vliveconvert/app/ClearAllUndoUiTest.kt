@@ -2,8 +2,13 @@ package com.vliveconvert.app
 
 import android.Manifest
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
 import com.vliveconvert.app.picker.MediaItem
 import com.vliveconvert.app.service.ConvertCenter
@@ -67,8 +72,24 @@ class ClearAllUndoUiTest {
 
         compose.onNodeWithText("清空").performClick()
         compose.waitForIdle()
-        assertTrue("清空后列表必须为空", ConvertCenter.items.isEmpty())
-        assertFalse("清空后落盘队列必须一并清掉", queueFile.exists())
+        // 滑动闸门：先弹窗，误触点一下不会清空（这是本组件存在的意义）
+        compose.onNodeWithTag("slide_confirm_track")
+            .assertExists("点击「清空」应弹出滑动确认轨道，而不是直接清空")
+        assertTrue("闸门未开时列表必须还在", ConvertCenter.items.isNotEmpty())
+
+        // 根节点派发（对话框内节点直派发不到手势时的兜底，与 MainScreenScrollTest 同口径）
+        val trackBounds = compose.onNodeWithTag("slide_confirm_track")
+            .fetchSemanticsNode().boundsInRoot
+        compose.onRoot().performTouchInput {
+            swipe(
+                start = Offset(trackBounds.left + 4f, trackBounds.center.y),
+                end = Offset(trackBounds.right - 4f, trackBounds.center.y)
+            )
+        }
+        compose.mainClock.advanceTimeBy(500) // 推过「脉搏」delay(280)
+        compose.waitForIdle()
+        assertTrue("滑满后列表必须为空", ConvertCenter.items.isEmpty())
+        assertFalse("滑满后落盘队列必须一并清掉", queueFile.exists())
 
         compose.onNodeWithText("撤销").performClick()
         compose.waitForIdle()

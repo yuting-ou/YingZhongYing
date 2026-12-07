@@ -645,12 +645,12 @@ private fun GlassDialogPrimaryButton(text: String, enabled: Boolean, onClick: ()
     val contentColor = if (primary.luminance() > 0.42f)
         MaterialTheme.colorScheme.onPrimary else Color.White
     val interaction = remember { MutableInteractionSource() }
-    val pressScale by rememberPressScale(interaction, pressedScale = 0.97f)
+    val pressScale by rememberPressWobble(interaction, pressedScale = 0.97f)
     Box(
         Modifier
             .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+                scaleX = pressScale.x.value
+                scaleY = pressScale.y.value
                 alpha = if (enabled) 1f else 0.55f
             }
             .heightIn(min = 48.dp)
@@ -673,12 +673,12 @@ private fun GlassDialogPrimaryButton(text: String, enabled: Boolean, onClick: ()
 @Composable
 private fun GlassDialogSecondaryButton(text: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val pressScale by rememberPressScale(interaction, pressedScale = 0.98f)
+    val pressScale by rememberPressWobble(interaction, pressedScale = 0.98f)
     Box(
         Modifier
             .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+                scaleX = pressScale.x.value
+                scaleY = pressScale.y.value
             }
             .heightIn(min = 48.dp)
             .clip(CircleShape)
@@ -984,7 +984,7 @@ fun GlassIconTile(
 ) {
     val dark = isDarkGlass()
     val interaction = remember { MutableInteractionSource() }
-    val scale by rememberPressScale(interaction, pressedScale = 0.92f)
+    val scale by rememberPressWobble(interaction, pressedScale = 0.92f)
     // 圆角并入全局体系：磁贴 = min(12dp, 34%)，与缩略图(12dp)同心于 24dp 卡片；
     // cornerFraction >= 0.5 表示显式要圆（播放角标等圆形语义）
     val shape = if (cornerFraction >= 0.5f) CircleShape
@@ -998,8 +998,8 @@ fun GlassIconTile(
     val tile = Modifier
         .size(size)
         .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
+            scaleX = scale.x.value
+            scaleY = scale.y.value
         }
         .shadow(8.dp, shape, clip = false,
             ambientColor = Color.Black.copy(alpha = 0.12f),
@@ -1163,14 +1163,14 @@ fun GlossyButton(
     val top = lerp(primary, Color.White, 0.18f)
     val bottom = lerp(primary, Color.Black, 0.12f)
     val interaction = remember { MutableInteractionSource() }
-    val scale by rememberPressScale(interaction, pressedScale = 0.975f)
+    val scale by rememberPressWobble(interaction, pressedScale = 0.975f)
     Box(
         modifier
             .fillMaxWidth()
             .height(54.dp)
             .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
+            scaleX = scale.x.value
+            scaleY = scale.y.value
             alpha = if (enabled) 1f else 0.45f
         }
             .shadow(18.dp, CircleShape, clip = false,
@@ -1203,14 +1203,14 @@ fun GlassOutlineButton(
     modifier: Modifier = Modifier
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val scale by rememberPressScale(interaction, pressedScale = 0.975f)
+    val scale by rememberPressWobble(interaction, pressedScale = 0.975f)
     Box(
         modifier
             .fillMaxWidth()
             .height(48.dp)
             .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
+            scaleX = scale.x.value
+            scaleY = scale.y.value
         }
             .clip(CircleShape)
             .background(color.copy(alpha = 0.10f))

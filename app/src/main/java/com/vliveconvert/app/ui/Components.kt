@@ -7,17 +7,24 @@ import android.util.LruCache
 import android.util.Size
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +32,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.vliveconvert.app.ui.motion.MotionTokens
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,11 +48,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as ComposeSize
@@ -73,35 +87,65 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 
 /**
- * 按压缩放反馈（Emil：任何可点击元素都必须对手指有回应）：
- * 按下 0.97、松开弹回，临界阻尼弹簧（无过冲），120ms 量级内完成。
+ * 按压双轴抖动（liquid-glass 库的 HOVER_X/HOVER_Y 弹簧移植）：
+ * X 轴快而少阻尼、Y 轴慢而更欠阻尼——两轴异相位过冲，按下的瞬间玻璃像一滴
+ * 液体落进桌面那样轻轻晃一下，而不是整体均匀地缩。全部玻璃元件共用。
+ * 减少动效：瞬时切换，无抖动。
  */
+internal data class PressScale(val x: State<Float>, val y: State<Float>)
+
+/** by rememberPressWobble 委托：pressScale.x.value / pressScale.y.value 直接可用 */
+internal operator fun PressScale.getValue(
+    thisRef: Any?, property: kotlin.reflect.KProperty<*>
+): PressScale = this
+
 @Composable
-internal fun rememberPressScale(
+internal fun rememberPressWobble(
     interactionSource: MutableInteractionSource,
     pressedScale: Float = 0.97f
-): androidx.compose.runtime.State<Float> {
+): PressScale {
     val pressed by interactionSource.collectIsPressedAsState()
-    return androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = if (LocalReduceMotion.current) snap() else MotionTokens.Snappy,
-        label = "pressScale"
+    val target = if (pressed) pressedScale else 1f
+    val reduce = LocalReduceMotion.current
+    // X：omega≈√300≈17、zeta 0.58；Y：omega≈√150≈12、zeta 0.45——刚度不同、
+    // 阻尼不同，两轴过冲错开，就是「液滴晃动」
+    val x = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = target,
+        animationSpec = if (reduce) snap() else spring(dampingRatio = 0.58f, stiffness = 300f),
+        label = "pressScaleX"
     )
+    val y = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = target,
+        animationSpec = if (reduce) snap() else spring(dampingRatio = 0.45f, stiffness = 150f),
+        label = "pressScaleY"
+    )
+    return PressScale(x, y)
 }
 
 
@@ -393,12 +437,12 @@ fun InlineTextButton(
 ) {
     // 无涟漪的紧凑按钮只能靠缩放表达"按到了"：0.96 足够可见又不跳
     val interaction = remember { MutableInteractionSource() }
-    val pressScale by rememberPressScale(interaction, pressedScale = 0.96f)
+    val pressScale by rememberPressWobble(interaction, pressedScale = 0.96f)
     Box(
         modifier
             .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+                scaleX = pressScale.x.value
+                scaleY = pressScale.y.value
             }
             .minimumInteractiveComponentSize()
             .clickableNoRipple(onClick, interaction),
@@ -411,6 +455,226 @@ fun InlineTextButton(
             modifier = Modifier
                 .then(if (background != null) Modifier.background(background, shape) else Modifier)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
+        )
+    }
+}
+
+/**
+ * 滑动确认的数学（liquid-glass GlassSlideToConfirm 的 flick 规则同构）：
+ * 拖到 85% 即确认；松手时若仍以 >600px/s 向前甩且过半，按甩速确认——
+ * 轻快一甩不必拖满整条轨道。慢速或不足一半则回弹。
+ */
+internal fun slideConfirms(progress: Float, velocityPxPerSec: Float): Boolean =
+    progress > 0.85f || (velocityPxPerSec > 600f && progress > 0.5f)
+
+/**
+ * 滑动确认轨道（liquid-glass GlassSlideToConfirm 移植）：玻璃滑块拖着一条液面走，
+ * 拖到头（或一记轻甩）确认；中途松手弹簧回弹。确认瞬间滑块收拢成「脉搏」——
+ * 短暂 pending 后执行动作，完成变 primary 色对勾。
+ * 减少动效：滑块直接跟手，松手瞬时归位，确认无节拍，立即执行。
+ */
+@Composable
+internal fun GlassSlideToConfirm(
+    instruction: String,
+    pendingLabel: String = "处理中…",
+    successLabel: String = "完成",
+    onConfirm: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val dark = isDarkGlass()
+    val reduceMotion = LocalReduceMotion.current
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    var phase by remember { mutableStateOf(0) } // 0 空闲 / 1 提交中 / 2 完成
+    var progress by remember { mutableFloatStateOf(0f) }
+    var velocity by remember { mutableFloatStateOf(0f) }
+    // 绘制用的颜色在组合期取好：Canvas 的 DrawScope 不是 @Composable 作用域
+    val fillPrimary = MaterialTheme.colorScheme.primary
+    val fillTertiary = MaterialTheme.colorScheme.tertiary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+
+    // 视觉节拍（全部帧驱动：测试时钟可推进，真机由 vsync 驱动）：
+    // 确认 → 「脉搏」弹一下 → 完成态停留 → 归零。动作本身在手势里立即执行。
+    val pulse = remember { Animatable(0f) }
+    LaunchedEffect(phase) {
+        if (phase == 1) {
+            if (!reduceMotion) {
+                pulse.snapTo(0f)
+                pulse.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 420f))
+            }
+            phase = 2
+            if (!reduceMotion) pulse.animateTo(0f, tween(750))
+            phase = 0
+            progress = 0f
+        }
+    }
+
+    BoxWithConstraints(
+        modifier.testTag("slide_confirm_track")
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(CircleShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.10f else 0.06f),
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.05f else 0.03f)
+                    )
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = if (dark) 0.14f else 0.55f), CircleShape)
+            .then(if (enabled) Modifier else Modifier.clearAndSetSemantics { disabled() })
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var lastX = down.position.x
+                    var lastAt = down.uptimeMillis.toFloat()
+                    velocity = 0f
+                    var confirmed = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        val x = change.position.x
+                        val now = change.uptimeMillis.toFloat()
+                        val dt = ((now - lastAt) / 1000f).coerceAtLeast(0.001f)
+                        velocity = velocity * 0.6f + ((x - lastX) / dt) * 0.4f
+                        lastX = x
+                        lastAt = now
+                        val thumb = with(density) { 44.dp.toPx() }
+                        val usable = (size.width - thumb * 2f).coerceAtLeast(1f)
+                        val p = ((x - thumb / 2f) / usable).coerceIn(0f, 1f)
+                        progress = p // 直接跟手
+                        try {
+                            java.io.File("/tmp/slide_dbg3.txt").writeText("x=$x p=$p\n")
+                        } catch (_: Exception) {}
+                        if (phase == 0 && p >= 0.999f) {
+                            confirmed = true
+                            phase = 1
+                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            onConfirm()
+                        }
+                        change.consume()
+                    }
+                    if (!confirmed && phase == 0) {
+                        if (slideConfirms(progress, velocity)) {
+                            phase = 1
+                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            onConfirm()
+                        } else if (!reduceMotion) {
+                            scope.launch {
+                                animate(
+                                    initialValue = progress,
+                                    targetValue = 0f,
+                                    animationSpec = spring(dampingRatio = 0.7f, stiffness = 320f)
+                                ) { v, _ -> progress = v }
+                            }
+                        } else {
+                            progress = 0f
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        val trackWidthPx = with(density) { maxWidth.toPx() }
+        Canvas(Modifier.fillMaxSize()) {
+            val thumb = with(density) { 44.dp.toPx() }
+            val usable = (trackWidthPx - thumb * 2f).coerceAtLeast(1f)
+            val filled = usable * progress
+            if (filled > 0f) {
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(listOf(fillPrimary, fillTertiary)),
+                    size = ComposeSize(filled + thumb / 2f, size.height),
+                    cornerRadius = CornerRadius(size.height / 2f)
+                )
+            }
+        }
+        Text(
+            instruction,
+            style = TextStyle(fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant),
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 16.dp, top = 4.dp, bottom = 4.dp)
+        )
+        val thumbPx = with(density) {
+            (22.dp.toPx() + progress * ((trackWidthPx - 44.dp.toPx() * 2f).coerceAtLeast(1f)))
+        }
+        val success = phase == 2
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .size(44.dp)
+                .graphicsLayer {
+                    translationX = thumbPx - 22.dp.toPx()
+                    // 脉搏收拢 + 完成弹一下（帧驱动）
+                    val s = if (success) 1.06f else 1f - 0.12f * pulse.value
+                    scaleX = s
+                    scaleY = s
+                }
+                .clip(CircleShape)
+                .shadow(
+                    6.dp, CircleShape, clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.18f),
+                    spotColor = Color.Black.copy(alpha = 0.12f)
+                )
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            if (success) MaterialTheme.colorScheme.primary
+                            else Color.White.copy(alpha = if (dark) 0.20f else 0.92f),
+                            if (success) MaterialTheme.colorScheme.primary
+                            else Color.White.copy(alpha = if (dark) 0.10f else 0.62f)
+                        )
+                    )
+                )
+                .border(
+                    1.dp,
+                    if (success) Color.White.copy(alpha = 0.7f)
+                    else Color.White.copy(alpha = if (dark) 0.28f else 0.85f),
+                    CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                phase == 1 -> { // 提交中：旋转弧（减少动效：静态弧）
+                    val spin = rememberInfiniteTransition(label = "slideSpin")
+                    val rot by if (reduceMotion) remember { mutableStateOf(0f) }
+                    else spin.animateFloat(
+                        initialValue = 0f, targetValue = 360f,
+                        animationSpec = infiniteRepeatable(
+                            tween(900, easing = LinearEasing), RepeatMode.Restart),
+                        label = "slideSpinDeg")
+                    Canvas(Modifier.size(22.dp).graphicsLayer { rotationZ = rot }) {
+                        val stroke = 2.4.dp.toPx()
+                        drawArc(
+                            color = onPrimary,
+                            startAngle = -90f, sweepAngle = 300f,
+                            useCenter = false,
+                            style = Stroke(stroke, cap = StrokeCap.Round),
+                            topLeft = Offset(stroke / 2f, stroke / 2f),
+                            size = ComposeSize(size.width - stroke, size.height - stroke)
+                        )
+                    }
+                }
+                success -> Icon(Icons.Filled.Check, null,
+                    tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(22.dp))
+                else -> Icon(Icons.Filled.KeyboardArrowRight, null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp).opticalCenter(Icons.Filled.KeyboardArrowRight, 22.dp))
+            }
+        }
+        Text(
+            if (phase == 1) pendingLabel else if (success) successLabel else instruction,
+            style = TextStyle(fontSize = 13.sp,
+                color = if (success) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 16.dp, top = 4.dp, bottom = 4.dp)
         )
     }
 }
