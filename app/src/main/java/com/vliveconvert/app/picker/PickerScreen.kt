@@ -1210,8 +1210,8 @@ private fun GridCell(
             ) {
                 Text(
                     if (added) "已添加" else "已转",
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp,
+                    fontSize = DesignTokens.CornerBadgeFontSize,
+                    lineHeight = DesignTokens.CornerBadgeLineHeight,
                     color = Color.White
                 )
             }
@@ -1245,17 +1245,22 @@ private fun GridCell(
             AnimatedContent(
                 targetState = if (selected) selectionIndex else -1,
                 transitionSpec = {
-                    (scaleIn(
-                        initialScale = 0.5f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        )
-                    ) + fadeIn(tween(200))) togetherWith
-                            (scaleOut(
-                                targetScale = 0.5f,
-                                animationSpec = tween(150)
-                            ) + fadeOut(tween(150)))
+                    // 减少动效：直接交叉淡入淡出，不做弹跳缩放
+                    if (reduceMotion) {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    } else {
+                        (scaleIn(
+                            initialScale = 0.5f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
+                        ) + fadeIn(tween(200))) togetherWith
+                                (scaleOut(
+                                    targetScale = 0.5f,
+                                    animationSpec = tween(150)
+                                ) + fadeOut(tween(150)))
+                    }
                 },
                 label = "badge"
             ) { idx ->

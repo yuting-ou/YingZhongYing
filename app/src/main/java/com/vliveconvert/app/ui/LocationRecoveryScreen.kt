@@ -30,6 +30,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import java.util.Locale
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
@@ -82,8 +85,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -1044,7 +1045,7 @@ private fun LocListRow(
             )
             Text(
                 meta,
-                style = TextStyle(fontSize = 11.sp),
+                style = TextStyle(fontSize = DesignTokens.BodySmall),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
@@ -1160,37 +1161,7 @@ private fun openInMaps(context: android.content.Context, lat: Double, lng: Doubl
         false
     }
 
-/** 视图切换图标：画目标形态（网格模式显示列表，列表模式显示网格），不引扩展图标库 */
-@Composable
-private fun ViewModeGlyph(listMode: Boolean) {
-    val color = MaterialTheme.colorScheme.onSurfaceVariant
-    Canvas(Modifier.size(16.dp)) {
-        val stroke = 1.7.dp.toPx()
-        if (listMode) {
-            val gap = 1.6.dp.toPx()
-            val cellW = (size.width - gap) / 2f
-            val cellH = (size.height - gap) / 2f
-            val r = 1.4.dp.toPx()
-            for (row in 0..1) for (col in 0..1) {
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(col * (cellW + gap), row * (cellH + gap)),
-                    size = androidx.compose.ui.geometry.Size(cellW, cellH),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(stroke)
-                )
-            }
-        } else {
-            val y = listOf(0.2f, 0.5f, 0.8f).map { it * size.height }
-            y.forEach {
-                drawLine(
-                    color = color, start = Offset(0f, it), end = Offset(size.width, it),
-                    strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round
-                )
-            }
-        }
-    }
-}
+/** 视图切换图标：共享实现 [ViewModeGlyph]（与修复时间页同一份）。 */
 
 /** 下方列表抽屉：顶部圆角、内容面更实，地图与列表形成明确层级。 */
 @Composable
@@ -1268,7 +1239,7 @@ private fun LocationMapCard(
                     color = primary,
                     modifier = Modifier
                         .clip(continuousShape(8.dp))
-                        .clickable {
+                        .clickable(role = Role.Button) {
                             onOpenPoint(
                                 points.map { it.lat }.average(),
                                 points.map { it.lon }.average(),
@@ -1326,16 +1297,17 @@ private fun LocationMapCard(
                 }
                 layout.clusters.forEach { c ->
                     val dot = if (c.count > 1) 22.dp else 16.dp
+                    // 视觉点只有 16/22dp，触控热区按无障碍下限扩到 48dp 透明代理（居中）。
+                    // 聚类保证图钉间距 ≥26dp，代理圆只会在两枚图钉之间的空隙交叠——
+                    // 交叠区点哪枚都开得出一张有效地图，不会误触到无关区域
                     Box(
                         Modifier
                             .offset(
-                                x = maxWidth * c.fx - dot / 2,
-                                y = maxHeight * c.fy - dot / 2
+                                x = maxWidth * c.fx - DesignTokens.InteractiveMinHeight / 2,
+                                y = maxHeight * c.fy - DesignTokens.InteractiveMinHeight / 2
                             )
-                            .size(dot)
+                            .size(DesignTokens.InteractiveMinHeight)
                             .clip(CircleShape)
-                            .background(primary)
-                            .border(2.dp, Color.White.copy(alpha = 0.9f), CircleShape)
                             .clickable {
                                 onOpenPoint(
                                     c.lat, c.lon,
@@ -1343,19 +1315,29 @@ private fun LocationMapCard(
                                 )
                             }
                             .semantics {
+                                role = Role.Button
                                 contentDescription = if (c.count > 1)
                                     "${c.count} 张照片，点按在地图中查看"
                                 else "照片位置，点按在地图中查看"
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (c.count > 1) {
-                            Text(
-                                "${c.count}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = onPrimary
-                            )
+                        Box(
+                            Modifier
+                                .size(dot)
+                                .clip(CircleShape)
+                                .background(primary)
+                                .border(2.dp, Color.White.copy(alpha = 0.9f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (c.count > 1) {
+                                Text(
+                                    "${c.count}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = onPrimary
+                                )
+                            }
                         }
                     }
                 }

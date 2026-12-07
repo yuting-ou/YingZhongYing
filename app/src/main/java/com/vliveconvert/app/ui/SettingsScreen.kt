@@ -81,6 +81,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import kotlin.math.roundToInt
 import androidx.compose.ui.text.SpanStyle
@@ -424,7 +425,7 @@ internal fun SettingsScreen(
                 Spacer(Modifier.height(24.dp))
                 Text(
                     "$appName $versionName · 本地处理，不联网",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = TextStyle(fontSize = DesignTokens.BodySmall),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
                 )
@@ -467,7 +468,7 @@ private fun SettingsCard(modifier: Modifier = Modifier, content: @Composable Col
     // 设置页统一材质：连续曲率 + 细边 + 顶部高光 + 底部厚度阴影。
     // 内容卡不再叠外投影，避免玻璃面变成“塑料板”；强材质只留给浮动 Dock。
     val dark = isDarkGlass()
-    val radius = 28.dp
+    val radius = DesignTokens.SettingsCardRadius
     val shape = continuousShape(radius)
     val shadowShape = RoundedCornerShape(radius)
     val base = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
@@ -740,7 +741,7 @@ private fun GlassChip(
     val pressScale by rememberPressScale(interaction)
     Box(
         modifier
-            .height(36.dp)
+            .height(DesignTokens.InteractiveMinHeight)
             .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
             .shadow(
                 8.dp, CircleShape, clip = false,
@@ -790,7 +791,7 @@ private fun <T> GlassSegmented(
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .height(DesignTokens.InteractiveMinHeight)
             .clip(CircleShape)
             .background(
                 Brush.verticalGradient(
@@ -845,6 +846,8 @@ private fun <T> GlassSegmented(
                         .clickable(role = Role.Button) { onSelect(option) }
                         .semantics(mergeDescendants = true) {
                             contentDescription = description(option)
+                            // 读屏据此播报「已选中」：分段控件里哪一档生效的可见信号
+                            this.selected = isSelected
                         },
                     contentAlignment = Alignment.Center
                 ) {

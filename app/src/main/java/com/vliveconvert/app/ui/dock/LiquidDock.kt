@@ -90,6 +90,7 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.zIndex
 import com.vliveconvert.app.ui.LocalReduceMotion
 import com.vliveconvert.app.ui.isDarkGlass
+import com.vliveconvert.app.ui.theme.DesignTokens
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -689,7 +690,7 @@ private fun DockSideSlot(
         Spacer(Modifier.height(3.dp))
         Text(
             label,
-            style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, color = color)
+            style = TextStyle(fontSize = DesignTokens.BodySmall, fontWeight = FontWeight.Medium, color = color)
         )
     }
 }

@@ -89,6 +89,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -598,7 +599,8 @@ fun GlassDialog(
                 Text(
                     title,
                     style = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface)
+                        color = MaterialTheme.colorScheme.onSurface),
+                    modifier = Modifier.semantics { heading() }
                 )
                 Spacer(Modifier.height(10.dp))
                 ProvideTextStyle(TextStyle(fontSize = 14.sp, lineHeight = 21.sp,
@@ -731,6 +733,7 @@ fun GlassProgressBar(
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
     val success = statusColors.success
+    val reduceMotion = LocalReduceMotion.current
     val fillEnd = if (finished) success else tertiary
     // 只把相位记成 State，在 draw 阶段读取：高光每帧只重画，不重组整条底栏
     // 减少动效：不做流动高光，静态渐变即可
@@ -741,10 +744,11 @@ fun GlassProgressBar(
             label = "progressSheenPhase"
         )
     } else null
-    // 完成时一次白色闪光：数字停在 100% 之前先「亮一下」
+    // 完成时一次白色闪光：数字停在 100% 之前先「亮一下」。
+    // 减少动效：直接跳过闪光（静态渐变已足够表达完成态）
     val flash = remember { Animatable(0f) }
     LaunchedEffect(finished) {
-        if (finished) {
+        if (finished && !reduceMotion) {
             flash.snapTo(0.55f)
             flash.animateTo(0f, tween(380, easing = FastOutLinearInEasing))
         }
@@ -1179,6 +1183,7 @@ fun GlossyButton(
                 listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.18f))), CircleShape)
             .clickable(
                 enabled = enabled,
+                role = Role.Button,
                 interactionSource = interaction,
                 indication = LocalIndication.current) { onClick() },
         contentAlignment = Alignment.Center
@@ -1211,7 +1216,10 @@ fun GlassOutlineButton(
             .clip(CircleShape)
             .background(color.copy(alpha = 0.10f))
             .border(1.dp, color.copy(alpha = 0.28f), CircleShape)
-            .clickable(interactionSource = interaction, indication = LocalIndication.current) { onClick() },
+            .clickable(
+                role = Role.Button,
+                interactionSource = interaction,
+                indication = LocalIndication.current) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         // 单行约束：胶囊按钮高度固定 48dp，文本换行会把按钮撑破 Dock（真机截图
@@ -1254,18 +1262,23 @@ fun GlassPill(
     onClick: (() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit
 ) {
-    val base = modifier
-        .height(34.dp)
-        .glassSurface(radius = 17.dp)
-    Box(
-        if (onClick != null) {
-            base.clickable(onClick = onClick, indication = LocalIndication.current,
-                interactionSource = remember { MutableInteractionSource() })
-        } else base,
-        contentAlignment = Alignment.Center
-    ) {
-        Box(Modifier.matchParentSize().glassSheen(17.dp))
-        Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically,
-            content = content)
+    // 点击态：布局高度即触控热区（无障碍下限 48dp），视觉胶囊在容器内居中，
+    // 高度差由上下留白吸收；不点击时保持 34dp 的紧凑视觉
+    val height = if (onClick != null) DesignTokens.InteractiveMinHeight else DesignTokens.PillHeight
+    Box(modifier.height(height), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .height(DesignTokens.PillHeight)
+                .glassSurface(radius = DesignTokens.PillRadius)
+                .then(if (onClick != null) Modifier.clickable(
+                    onClick = onClick, indication = LocalIndication.current,
+                    interactionSource = remember { MutableInteractionSource() })
+                else Modifier),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(Modifier.matchParentSize().glassSheen(DesignTokens.PillRadius))
+            Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically,
+                content = content)
+        }
     }
 }

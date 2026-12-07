@@ -59,8 +59,9 @@ object DesignTokens {
     val CornerBadgeRadius = 6.dp
     val CornerBadgeHPadding = 5.dp
     val CornerBadgeVPadding = 2.dp
-    val CornerBadgeFontSize = 10.sp
-    val CornerBadgeLineHeight = 12.sp
+    // 角标承载「已转/已添加」等功能信息，不属装饰徽标：字号不低于 12sp 无障碍下限
+    val CornerBadgeFontSize = 12.sp
+    val CornerBadgeLineHeight = 14.sp
 
     // ── 勾选徽章（格子右上角圆） ──
     val CheckBadgeSize = 22.dp
@@ -84,4 +85,13 @@ object DesignTokens {
     val Body = 13.sp
     val BodySmall = 12.sp
     val RowTitle = 13.sp
+
+    // ── 可达性与材质统一（3.0 审计修复） ──
+    /** 可点元素触控热区下限（Material 无障碍标准） */
+    val InteractiveMinHeight = 48.dp
+    /** 设置页内容卡圆角（与 GlassCard 顶层卡区分：设置卡更圆润） */
+    val SettingsCardRadius = 28.dp
+    /** 玻璃胶囊（菜单、相册切换）高度与圆角 */
+    val PillHeight = 34.dp
+    val PillRadius = 17.dp
 }

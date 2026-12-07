@@ -109,6 +109,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.semantics.semantics
@@ -737,6 +739,8 @@ private fun DockSummary(
             .clip(continuousShape(10.dp))
             .clickableNoRipple(onOpenDetails, pressSource)
             // 胶囊只承载转换详情；设置入口统一保留在 Dock，避免两个同名入口
+            // 读屏角色：整块可点、读屏按按钮播报
+            .semantics { role = Role.Button }
             .testTag("dockSummaryDetails")
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
@@ -1202,7 +1206,7 @@ private fun ConvertItemRow(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                Box(Modifier.size(46.dp).testTag("rowThumbnail")) {
+                Box(Modifier.size(48.dp).testTag("rowThumbnail")) {
                     // 转换中：缩略图外圈一道不确定弧
                     if (busy) {
                         BusyProgressArc(
@@ -1212,7 +1216,7 @@ private fun ConvertItemRow(
                     }
                     Box(
                         Modifier
-                            .size(46.dp)
+                            .size(48.dp)
                             .clip(continuousShape(12.dp))
                             .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f))
                             // 用 pointerInput + onClick 语义而不是 clickable：
@@ -1408,7 +1412,7 @@ private fun MetadataChip(
         Text(
             label,
             style = TextStyle(
-                fontSize = 11.sp,
+                fontSize = DesignTokens.BodySmall,
                 fontWeight = FontWeight.Medium,
                 color = color
             ),
@@ -1532,7 +1536,7 @@ private fun ConvertItemGridCard(
         }
         Text(
             ci.item.name,
-            style = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant),
+            style = TextStyle(fontSize = DesignTokens.BodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
@@ -1540,7 +1544,7 @@ private fun ConvertItemGridCard(
         if (busy) {
             Text(
                 compactStatus(ci.status),
-                style = TextStyle(fontSize = 10.sp, color = statusColor),
+                style = TextStyle(fontSize = DesignTokens.BodySmall, color = statusColor),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
@@ -1561,7 +1565,7 @@ private fun ConvertItemGridCard(
             ) { statusText ->
                 Text(
                     statusText,
-                    style = TextStyle(fontSize = 10.sp, color = statusColor),
+                    style = TextStyle(fontSize = DesignTokens.BodySmall, color = statusColor),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)

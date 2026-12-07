@@ -154,6 +154,7 @@ import com.vliveconvert.app.ui.clickableNoRipple
 import com.vliveconvert.app.ui.dateLabel
 import com.vliveconvert.app.ui.rememberGlassHazeState
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.vliveconvert.app.ui.theme.DesignTokens
 import com.vliveconvert.app.ui.theme.VLiveConvertTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -1381,6 +1382,12 @@ class MainActivity : ComponentActivity() {
                                                 "https://github.com/yuting-ou/VivoLivePhoto/releases/latest")))
                                     } catch (_: Exception) {
                                         ConvertCenter.statusText = "无法打开浏览器"
+                                    }
+                                },
+                                // 与「检查更新」同一反馈口径：链接打不开时给可见提示，不静默
+                                onUrlError = { url ->
+                                    lifecycleScope.launch {
+                                        snackbarHostState.showSnackbar("无法打开浏览器：$url")
                                     }
                                 },
                                 hazeState = appHazeState
@@ -3248,7 +3255,7 @@ internal fun BatchLogRow(e: BatchLogEntry, onOpen: ((String) -> Unit)? = null) {
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "重转",
-                    style = TextStyle(fontSize = 11.sp),
+                    style = TextStyle(fontSize = DesignTokens.BodySmall),
                     color = MaterialTheme.colorScheme.tertiary
                 )
             }
@@ -3256,7 +3263,7 @@ internal fun BatchLogRow(e: BatchLogEntry, onOpen: ((String) -> Unit)? = null) {
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "修复",
-                    style = TextStyle(fontSize = 11.sp),
+                    style = TextStyle(fontSize = DesignTokens.BodySmall),
                     color = MaterialTheme.colorScheme.tertiary
                 )
             }

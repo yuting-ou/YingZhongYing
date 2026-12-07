@@ -38,6 +38,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -64,6 +65,8 @@ fun AboutScreen(
     versionName: String,
     onBack: () -> Unit,
     onCheckUpdates: () -> Unit = {},
+    /** 外链打开失败（无浏览器/系统拒绝）的反馈通道；缺省静默（测试路径） */
+    onUrlError: ((String) -> Unit)? = null,
     hazeState: HazeState = rememberGlassHazeState()
 ) {
     val resources = LocalResources.current
@@ -87,7 +90,10 @@ fun AboutScreen(
     fun openUrl(url: String) {
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+            // 显式反馈：用户点了链接却「没反应」时，必须能区分「没浏览器」与「链接无效」
+            onUrlError?.invoke(url)
+        }
     }
     var licenseExpanded by remember { mutableStateOf(false) }
     var thirdPartyExpanded by remember { mutableStateOf(false) }
@@ -230,7 +236,7 @@ fun AboutScreen(
                             Text(
                                 licenseText.orEmpty(),
                                 style = TextStyle(
-                                    fontSize = 11.sp,
+                                    fontSize = DesignTokens.BodySmall,
                                     fontFamily = FontFamily.Monospace,
                                     lineHeight = 17.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -275,7 +281,7 @@ fun AboutScreen(
                             Text(
                                 apacheText.orEmpty(),
                                 style = TextStyle(
-                                    fontSize = 11.sp,
+                                    fontSize = DesignTokens.BodySmall,
                                     fontFamily = FontFamily.Monospace,
                                     lineHeight = 17.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -318,7 +324,7 @@ private fun DisclosureHeader(
             Modifier
                 .heightIn(min = 48.dp)
                 .clip(continuousShape(10.dp))
-                .clickable(onClick = onToggle)
+                .clickable(role = Role.Button, onClick = onToggle)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -336,7 +342,7 @@ private fun AboutLinkRow(title: String, url: String, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clip(continuousShape(10.dp))
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(vertical = 6.dp)
     ) {
         Text(
@@ -360,7 +366,7 @@ private fun ThirdPartyRow(title: String, subtitle: String, url: String, onClick:
         Modifier
             .fillMaxWidth()
             .clip(continuousShape(10.dp))
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(vertical = 6.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)
     ) {

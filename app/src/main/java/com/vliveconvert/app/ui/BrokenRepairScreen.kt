@@ -491,7 +491,7 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "合并中，请勿离开本页；完成后会自动提示。",
-                    style = TextStyle(fontSize = 11.sp),
+                    style = TextStyle(fontSize = DesignTokens.BodySmall),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
@@ -726,7 +726,7 @@ private fun BrokenRow(
             )
             Text(
                 "JPG ${formatFileSize(item.size)} · MP4 ${formatFileSize(mp4Length)}",
-                style = TextStyle(fontSize = 11.sp),
+                style = TextStyle(fontSize = DesignTokens.BodySmall),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
@@ -740,7 +740,7 @@ private fun BrokenRow(
             ) {
                 Text(
                     "视频损坏",
-                    fontSize = 11.sp,
+                    fontSize = DesignTokens.BodySmall,
                     color = androidx.compose.ui.graphics.Color.White
                 )
             }

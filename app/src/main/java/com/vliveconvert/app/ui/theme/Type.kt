@@ -96,7 +96,7 @@ val Typography = Typography(
     labelSmall = TextStyle(
         fontFamily = CjkFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         lineHeight = 15.sp,
         letterSpacing = 0.2.sp
     )

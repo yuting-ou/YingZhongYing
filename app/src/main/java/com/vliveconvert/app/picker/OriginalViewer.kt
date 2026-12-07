@@ -350,7 +350,7 @@ internal fun OriginalViewer(
                 }
                 Text(
                     badge(item),
-                    fontSize = 11.sp,
+                    fontSize = DesignTokens.BodySmall,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
@@ -386,7 +386,7 @@ internal fun OriginalViewer(
                             )
                             Text(
                                 "双指缩放 · 双击放大",
-                                fontSize = 11.sp,
+                                fontSize = DesignTokens.BodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }

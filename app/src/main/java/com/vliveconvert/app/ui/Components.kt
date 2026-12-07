@@ -530,3 +530,42 @@ fun ThemedSnackbar(
         }
     }
 }
+
+/**
+ * 视图切换图标（修复时间 / 找回位置两页共用）：
+ * 画目标形态——列表模式画 2×2 网格、网格模式画三条横线，与当前视图相反，
+ * 一眼读出「点了会切到哪种形态」。不引扩展图标库，16dp Canvas 手绘。
+ *
+ * 此前两页各持一份私有副本（FixTimeViewModeGlyph / ViewModeGlyph），
+ * 3.0 审计发现后收敛到这一份实现。
+ */
+@Composable
+internal fun ViewModeGlyph(listMode: Boolean) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(Modifier.size(16.dp)) {
+        val stroke = 1.7.dp.toPx()
+        if (listMode) {
+            val gap = 1.6.dp.toPx()
+            val cellW = (size.width - gap) / 2f
+            val cellH = (size.height - gap) / 2f
+            val r = 1.4.dp.toPx()
+            for (row in 0..1) for (col in 0..1) {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(col * (cellW + gap), row * (cellH + gap)),
+                    size = ComposeSize(cellW, cellH),
+                    cornerRadius = CornerRadius(r, r),
+                    style = Stroke(stroke)
+                )
+            }
+        } else {
+            val y = listOf(0.2f, 0.5f, 0.8f).map { it * size.height }
+            y.forEach {
+                drawLine(
+                    color = color, start = Offset(0f, it), end = Offset(size.width, it),
+                    strokeWidth = stroke, cap = StrokeCap.Round
+                )
+            }
+        }
+    }
+}

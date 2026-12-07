@@ -314,7 +314,7 @@ private fun PermissionRow(
         ) {
             Text(
                 badge,
-                style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, color = tint),
+                style = TextStyle(fontSize = DesignTokens.BodySmall, fontWeight = FontWeight.Medium, color = tint),
                 maxLines = 1
             )
         }

@@ -2,6 +2,8 @@ package com.vliveconvert.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -10,7 +12,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,14 +69,11 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -242,7 +240,7 @@ fun FixTimeScreen(
                 onClick = { setViewMode(if (viewMode == "grid") "list" else "grid") },
                 contentDescription = if (viewMode == "grid") "切换为列表" else "切换为网格"
             ) {
-                FixTimeViewModeGlyph(viewMode == "list")
+                ViewModeGlyph(viewMode == "list")
             }
         }
         // 相册 chip 横滑条
@@ -262,7 +260,12 @@ fun FixTimeScreen(
             }
         }
         // total==0 是「正在读取相册」的查询阶段：只留文字，不启动无限进度动画
-        AnimatedVisibility(visible = scanning && total > 0) {
+        // 减少动效：snap 曲线即瞬时显隐
+        AnimatedVisibility(
+            visible = scanning && total > 0,
+            enter = fadeIn(if (reduceMotion) snap() else tween(180)),
+            exit = fadeOut(if (reduceMotion) snap() else tween(180))
+        ) {
             GlassIndeterminateBar(
                 Modifier.padding(horizontal = DesignTokens.ScreenHMargin, vertical = 6.dp).height(3.dp)
             )
@@ -631,39 +634,7 @@ private fun FixTimeRow(
     }
 }
 
-/** 视图切换图标：画目标形态，保持与找回位置页一致。 */
-@Composable
-private fun FixTimeViewModeGlyph(listMode: Boolean) {
-    val color = MaterialTheme.colorScheme.onSurfaceVariant
-    Canvas(Modifier.size(16.dp)) {
-        val stroke = 1.7.dp.toPx()
-        if (listMode) {
-            val gap = 1.6.dp.toPx()
-            val cellW = (size.width - gap) / 2f
-            val cellH = (size.height - gap) / 2f
-            val radius = 1.4.dp.toPx()
-            for (row in 0..1) for (col in 0..1) {
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(col * (cellW + gap), row * (cellH + gap)),
-                    size = Size(cellW, cellH),
-                    cornerRadius = CornerRadius(radius, radius),
-                    style = Stroke(stroke)
-                )
-            }
-        } else {
-            listOf(0.2f, 0.5f, 0.8f).forEach { fraction ->
-                drawLine(
-                    color = color,
-                    start = Offset(0f, fraction * size.height),
-                    end = Offset(size.width, fraction * size.height),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-            }
-        }
-    }
-}
+/** 视图切换图标：共享实现 [ViewModeGlyph]（与找回位置页同一份）。 */
 
 @Composable
 private fun AlbumChip(album: AlbumInfo, selected: Boolean, onClick: () -> Unit) {
@@ -810,14 +781,14 @@ private fun FixCell(
                 Text(
                     item.name,
                     color = Color.White,
-                    fontSize = 10.sp,
+                    fontSize = DesignTokens.BodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     "现 $currentText",
                     color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 10.sp,
+                    fontSize = DesignTokens.BodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -826,7 +797,7 @@ private fun FixCell(
                     // 徽章压在固定黑遮罩上（不随主题），主题化的 error/statusColors 在浅色下会不可读；
                     // 取深色档警告色作「遮罩上警示」的固定值，与全局警告语言同族
                     color = if (targetText == "无时间") OnScrimWarning else Color.White,
-                    fontSize = 10.sp,
+                    fontSize = DesignTokens.BodySmall,
                     maxLines = 1
                 )
             }
