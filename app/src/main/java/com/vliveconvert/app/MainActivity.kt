@@ -137,6 +137,7 @@ import com.vliveconvert.app.ui.LocationRecoveryScreen
 import com.vliveconvert.app.ui.GlassIndeterminateBar
 import com.vliveconvert.app.ui.GlassProgressBar
 import com.vliveconvert.app.ui.GlassTextField
+import com.vliveconvert.app.ui.SweepBand
 import com.vliveconvert.app.ui.LocalGlassBackdrop
 import com.vliveconvert.app.ui.LocalGlassQuality
 import com.vliveconvert.app.ui.LocalGlassSourceEnabled
@@ -1225,6 +1226,14 @@ class MainActivity : ComponentActivity() {
                 // 最可靠：换层组合时 armed 仍为 true，组合完成后再清掉，不污染后续过渡
                 LaunchedEffect(targetScreen) { predictiveCommitArmed = false }
 
+                // 扫光转场（liquid-glass 词汇）：导航时波带扫过；首次组合不触发
+                var sweepRun by remember { mutableIntStateOf(0) }
+                var sweepPrev by remember { mutableStateOf<Screen?>(null) }
+                LaunchedEffect(targetScreen) {
+                    if (sweepPrev != null && targetScreen != sweepPrev) sweepRun++
+                    sweepPrev = targetScreen
+                }
+
                     // 页面内容抽成可复用的 lambda：预测性返回进行时，
                     // 底层还要再画一份「返回目标页」作为被揭开的下一层
                     val renderScreen: @Composable (Screen) -> Unit = { screen ->
@@ -1518,6 +1527,12 @@ class MainActivity : ComponentActivity() {
                                 LocalGlassSourceEnabled provides (screen == targetScreen)
                             ) { renderScreen(screen) }
                         }
+
+                    // 扫光转场：导航时彩色波带扫过，页面在波带后转过去
+                    // （回到主页向上扫，去子页向下扫；减少动效不扫）
+                    if (sweepRun > 0 && !reduceMotion) {
+                        SweepBand(run = sweepRun, upward = targetScreen == Screen.Main)
+                    }
                     }
 
                     // 移除撤销条（Gmail 式）：滑动/按钮移除后 4 秒内可撤销。

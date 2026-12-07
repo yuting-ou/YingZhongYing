@@ -55,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -68,6 +69,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
@@ -75,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -675,6 +678,64 @@ internal fun GlassSlideToConfirm(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 16.dp, top = 4.dp, bottom = 4.dp)
+        )
+    }
+}
+
+/**
+ * 页面扫光转场的数学（liquid-glass glass-sweep 移植）：
+ * 波带中心从屏幕外 12% 扫到屏幕外 112%（两端拖尾）；波峰是高斯 crest exp(−d²×28)。
+ */
+internal fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+internal fun sweepBandCenter(t: Float): Float = lerpF(-0.12f, 1.12f, t)
+
+internal fun sweepBandAlpha(d: Float): Float =
+    kotlin.math.exp(-28f * d * d)
+
+/**
+ * 页面扫光转场（liquid-glass glass-sweep 移植）：导航时一道彩色波带扫过屏幕，
+ * 页面在波带后「转过去」。波峰高斯 crest，两端拖尾 12% 屏宽；颜色取主题
+ * primary→tertiary（莫奈系，与彩虹边同源），波峰一道白高光，Screen 混合只加亮。
+ * 550ms 扫完——导航是「偶发」频率，值得一拍但不能赖着。
+ * 减少动效：不扫光，普通交叉淡入（由调用方门控）。
+ */
+@Composable
+internal fun SweepBand(run: Int, upward: Boolean) {
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val anim = remember(run) { Animatable(0f) }
+    LaunchedEffect(run) {
+        anim.snapTo(0f)
+        anim.animateTo(1f, tween(550, easing = EaseOutStrong))
+    }
+    Canvas(Modifier.fillMaxSize().zIndex(9f)) {
+        val h = size.height
+        val t = anim.value
+        val centerNorm = if (upward) lerpF(1.12f, -0.12f, t) else lerpF(-0.12f, 1.12f, t)
+        val centerY = centerNorm * h
+        val slices = 40
+        val step = h / slices
+        for (i in -slices until slices) {
+            val y = centerY + i * step
+            if (y < -step || y > h + step) continue
+            val d = (y - centerY) / (h * 0.28f)
+            val a = sweepBandAlpha(d)
+            if (a < 0.01f) continue
+            val color = lerp(primary, tertiary, (((y - centerY) / (h * 0.56f)).coerceIn(-1f, 1f) + 1f) / 2f) // Color 重载
+            drawRect(
+                color = color.copy(alpha = a * 0.42f),
+                topLeft = Offset(0f, y - step / 2f),
+                size = ComposeSize(size.width, step),
+                blendMode = BlendMode.Screen
+            )
+        }
+        // 波峰白高光（随波带离场淡出）
+        drawRect(
+            color = Color.White.copy(alpha = sweepBandAlpha(0f) * (1f - t) * 0.24f),
+            topLeft = Offset(0f, centerY - h * 0.02f),
+            size = ComposeSize(size.width, h * 0.04f),
+            blendMode = BlendMode.Screen
         )
     }
 }
