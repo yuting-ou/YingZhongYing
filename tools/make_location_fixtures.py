@@ -188,7 +188,7 @@ def main():
     start = int(num) if num.isdigit() else 1
 
     for i, kind in enumerate(("A", "B", "C")):
-        name = f"{stem}_{start + i}" if num.isdigit() else f"{base}{'' if i == 0 else i}"
+        name = f"{stem}_{start + i:0{len(num)}d}" if num.isdigit() else f"{base}{'' if i == 0 else i}"
         jpg_path = os.path.join(args.out, name + ".jpg")
         mp4_path = os.path.join(args.out, name + ".mp4")
         with open(jpg_path, "wb") as f:
