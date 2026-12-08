@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -81,6 +82,16 @@ internal fun LiquidGlassSlider(
 
     val currentOnChange by rememberUpdatedState(onValueChange)
     var pressed by remember { mutableStateOf(false) }
+    // 按压双轴抖动（liquid-glass 词汇）：滑块按下时像液滴落定那样晃一下——
+    // X 快少阻尼、Y 慢更欠阻尼，两轴异相位过冲（减少动效走 snap 瞬时）
+    val wobbleX = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.58f, stiffness = 300f),
+        label = "thumbWobbleX")
+    val wobbleY = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.45f, stiffness = 150f),
+        label = "thumbWobbleY")
     var display by remember { mutableFloatStateOf(value.coerceIn(valueRange)) }
     var lastStep by remember { mutableIntStateOf(value.roundToInt()) }
 
@@ -243,7 +254,7 @@ internal fun LiquidGlassSlider(
             }
         }
 
-        // 玻璃透镜滑块
+        // 玻璃透镜滑块（按下时双轴液滴抖动）
         Box(
             Modifier
                 .offset { IntOffset(
@@ -251,6 +262,10 @@ internal fun LiquidGlassSlider(
                     with(density) { thumbTop.toPx() }.roundToInt()
                 ) }
                 .size(thumbWidth, thumbHeight)
+                .graphicsLayer {
+                    scaleX = wobbleX.value
+                    scaleY = wobbleY.value
+                }
                 .shadow(
                     10.dp, CircleShape, clip = false,
                     ambientColor = Color.Black.copy(alpha = if (dark) 0.46f else 0.18f),
