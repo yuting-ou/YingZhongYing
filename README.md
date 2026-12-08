@@ -7,18 +7,19 @@
 > 是 [brovast/VLiveConvert](https://github.com/brovast/VLiveConvert) 的改进版（v2.0.0），
 > 基于 GPL-3.0 协议继续开源，改进内容见文末「改进版变更记录」。
 >
-> **下载 APK**：[Releases 页面](https://github.com/yuting-ou/VivoLivePhoto/releases/tag/v2.8.0) ——
-> 点开 `VivoLivePhoto-v2.8.0.apk` 即可直接安装（**正式版** · 位置保障全链闭环 +
-> 液态玻璃 UI + v3 签名轮换；旧版 v2.7.1 及以前可直接覆盖安装，数据保留）。
-> 亦可从 [Release 附件直链](https://github.com/yuting-ou/VivoLivePhoto/releases/download/v2.8.0/VivoLivePhoto-v2.8.0.apk) 下载，内容一致。
+> **下载 APK**：[Releases 页面](https://github.com/yuting-ou/YingZhongYing/releases/tag/v3.0.0) ——
+> 点开 `VivoLivePhoto-v3.0.0.apk` 即可直接安装（**正式版** · 液态玻璃行为词汇全应用铺满 +
+> v3 签名轮换；旧版 v2.8.0 及以前可直接覆盖安装，数据保留）。
+> 亦可从 [Release 附件直链](https://github.com/yuting-ou/YingZhongYing/releases/download/v3.0.0/VivoLivePhoto-v3.0.0.apk) 下载，内容一致。
 >
-> **v2.8.0 正式版（test1~test9 迭代转正）**：①液态玻璃全 UI——G2 连续曲率圆角、
-> 玻璃画质标准/流畅两档、滚动降成本、深色模式、≥48dp 触控目标、减少动效收口；
-> ②选择器——流式扫描的新日期分区自动钉顶平滑滑入，「今天」不再藏在悬浮面板后；
-> 首开不再闪现「没有找到」的假空态；③主题——转换中状态文字/缩略图外圈跟随莫奈取色，
-> 不再固定品牌蓝（成功/警告等语义色保持稳定）；④签名 v3 轮换（私钥出库 + lineage，
-> 旧章用户无缝覆盖升级）；⑤管线——内存/分批/写后自检、扫描错误态与重试、崩溃防线。
-> 全量 435 条单测绿；历史测试版见 Releases。
+> **v3.0.0 正式版（2.9.0 test1~test14 + 2.9.1 test1~test12 迭代转正）**：
+> ①液态玻璃行为词汇全应用铺满——按压双轴液滴抖动（按钮/卡片/磁贴/性能滑杆）、
+> 分段旅行透镜、清空滑动确认闸门、导航扫光转场，全部有「减少动效」降级；
+> ②底栏液态透镜有一次性引导提示；③全应用涟漪清零（15 处系统涟漪统一无涟漪 + 按压缩放）；
+> ④底栏透镜手感重调（入场干脆、松手一次回弹即定、边界橡皮筋、放大感增强）；
+> ⑤依赖升级（compose-bom 2026.09、core-ktx 1.19.1、lifecycle 2.11.1 等）——
+> 转换产物字节格式零改动（回归测试在岗）；⑥签名 v3 轮换（私钥出库 + lineage，旧章无缝覆盖升级）。
+> 全量 533 条单测 + 截图矩阵（320dp/大字号/深色）全绿；历史测试版见 Releases。
 >
 > **v2.7.2-test3（测试版 Pre-release）**：test2 的对抗审查修复版。审查 7 条发现全部处理：
 > OOM 落在 MediaStore 插行后不再遗留孤儿行/重复导出（Throwable 清理 + OOM 原样重抛 +

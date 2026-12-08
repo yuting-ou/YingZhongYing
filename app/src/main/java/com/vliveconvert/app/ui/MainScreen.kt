@@ -199,6 +199,8 @@ fun MainScreen(
     var summaryTopPx by remember { mutableFloatStateOf(0f) }
     // 清空滑动确认弹窗（liquid-glass 词汇）
     var showSlideConfirm by remember { mutableStateOf(false) }
+    // 底栏透镜引导：全应用最独特的手势，不按住永远发现不了；看过一次就不再打扰
+    var lensHintShown by remember { mutableStateOf(prefs.getBoolean("dock_lens_hint", false)) }
 
     // 滚动降成本（opt-in，默认关）：滚动期间临时降低玻璃采样，停手即恢复，观感不丢。
     // 滚动状态在 GlassScrollPauseScope 内读取——MainScreen 不随滚动起停重组
@@ -237,6 +239,14 @@ fun MainScreen(
             if (locationMissing) add(
                 Notice("未授予「位置」权限，转换会丢失 GPS 地点信息",
                     "去授权", statusColors.warning, Icons.Filled.LocationOn, onGrantLocation))
+            if (!lensHintShown && !isConverting) add(
+                Notice("按住底栏试试液态透镜——拖动它选择操作",
+                    // 「明白」而非「知道了」：后者与状态详情弹窗的确认按钮撞名，读屏/测试都会歧义
+                    "明白", MaterialTheme.colorScheme.primary,
+                    Icons.Filled.Info, {
+                        lensHintShown = true
+                        prefs.edit().putBoolean("dock_lens_hint", true).apply()
+                    }))
             if (reconvertCount > 0 && !isConverting) add(
                 // 文案压到一行：动作「重新转换」已经说明了后续，不必再写「授权后可找回」
                 Notice("$reconvertCount 张照片缺位置信息",

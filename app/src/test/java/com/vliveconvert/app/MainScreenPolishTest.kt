@@ -231,7 +231,8 @@ class MainScreenPolishTest {
         }
         compose.waitForIdle()
 
-        compose.onNodeWithText("还有 2 项提醒").assertExists()
+        // 透镜引导提示计入：4 条业务提醒 + 1 条引导 = 5，可见 2 + 「还有 3 项提醒」
+        compose.onNodeWithText("还有 3 项提醒").assertExists()
         compose.onNodeWithText("查看").assertExists()
     }
 }
