@@ -16,6 +16,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -127,8 +128,10 @@ internal fun OriginalViewer(
 
     val context = LocalContext.current
     val reduceMotion = LocalReduceMotion.current
-    val zoomScaleSpec: FiniteAnimationSpec<Float> = if (reduceMotion) snap() else tween(ZOOM_MS)
-    val zoomOffsetSpec: FiniteAnimationSpec<Offset> = if (reduceMotion) snap() else tween(ZOOM_MS)
+    val zoomScaleSpec: FiniteAnimationSpec<Float> = if (reduceMotion) snap()
+        else spring(dampingRatio = 0.8f, stiffness = 420f)
+    val zoomOffsetSpec: FiniteAnimationSpec<Offset> = if (reduceMotion) snap()
+        else spring(dampingRatio = 0.8f, stiffness = 420f)
     val pager = rememberPagerState(
         initialPage = initialIndex.coerceIn(0, items.lastIndex),
         pageCount = { items.size }
@@ -567,7 +570,6 @@ internal object OriginalImageLoader {
 
 /** 双击放大到的目标倍率，与「一屏放不下时的夹取」一起决定锚点平移量 */
 internal const val DOUBLE_TAP_SCALE = 2.5f
-private const val ZOOM_MS = 220
 
 /**
  * 双击放大时让手指点保持不动所需的平移量。

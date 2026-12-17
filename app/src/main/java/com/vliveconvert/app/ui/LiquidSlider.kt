@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import com.vliveconvert.app.ui.motion.MotionTokens
 
 /**
  * 液态玻璃滑杆：滑块是一颗可压扁/拉长的玻璃透镜（与主界面 Dock 透镜同一套观感），
@@ -105,7 +106,7 @@ internal fun LiquidGlassSlider(
                 animate(
                     initialValue = display,
                     targetValue = target,
-                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f)
+                    animationSpec = MotionTokens.SliderValue
                 ) { v, _ -> display = v }
             }
         }
@@ -192,7 +193,7 @@ internal fun LiquidGlassSlider(
                             animate(
                                 initialValue = display,
                                 targetValue = snapped,
-                                animationSpec = spring(dampingRatio = 0.55f, stiffness = 320f)
+                                animationSpec = MotionTokens.SliderSnap
                             ) { v, _ -> display = v }
                         }
                     }

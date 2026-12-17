@@ -58,7 +58,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.clipRect
 import com.vliveconvert.app.ui.theme.DesignTokens
 import com.vliveconvert.app.ui.theme.statusColors
-import com.vliveconvert.app.ui.motion.MotionTokens
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -122,6 +121,7 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import com.vliveconvert.app.ui.motion.MotionTokens
 
 /**
  * 液态玻璃设计系统（方案 B）。
@@ -540,7 +540,7 @@ fun GlassDialog(
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         if (reduceMotion) appear.snapTo(1f)
-        else appear.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 380f))
+        else appear.animateTo(1f, MotionTokens.PanelRise)
     }
     // 退场与入场对称：先把卡片收回再真正关闭，父层状态在动画结束后才翻转，
     // 弹窗不会「啪」地闪没。所有关闭路径（按钮 / 遮罩 / 返回键）都走这里。
@@ -555,7 +555,7 @@ fun GlassDialog(
                 // 移出组合，还在就淡回来——否则会留下看不见却吞掉所有点击的遮罩
                 withFrameNanos { }
                 if (reduceMotion) appear.snapTo(1f)
-                else appear.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 380f))
+                else appear.animateTo(1f, MotionTokens.PanelRise)
                 dismissing = false
             }
         }

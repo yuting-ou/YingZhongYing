@@ -1,7 +1,7 @@
 package com.vliveconvert.app.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.Spring
@@ -98,6 +98,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.vliveconvert.app.ui.motion.MotionTokens
 
 /**
  * 修复文件时间界面（与双文件选择器同一套相册式交互）：
@@ -732,11 +733,7 @@ private fun FixCell(
     )
     val badgeScale by animateFloatAsState(
         targetValue = if (selected) 1f else 0.85f,
-        animationSpec = if (reduceMotion) snap()
-        else spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = if (reduceMotion) snap() else MotionTokens.BadgePop,
         label = "badgeScale"
     )
     // 物理 mtime（与扫描判定同源）；按 item.key 记忆化，避免每次重组都做一次磁盘 stat

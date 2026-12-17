@@ -123,13 +123,13 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import com.vliveconvert.app.R
 import com.vliveconvert.app.ui.theme.statusColors
-import com.vliveconvert.app.ui.motion.MotionTokens
 import dev.chrisbanes.haze.HazeState
 import com.vliveconvert.app.ui.theme.DesignTokens
 import com.vliveconvert.app.ui.dock.LiquidDock
 import com.vliveconvert.app.ui.dock.LiquidGlassBox
 import com.vliveconvert.app.ui.dock.LiquidGlassOptics
 import com.vliveconvert.app.ui.dock.RainbowRim
+import com.vliveconvert.app.ui.motion.MotionTokens
 
 /**
  * 主界面：待转换列表 + 开始转换。
@@ -537,8 +537,7 @@ fun MainScreen(
                                         ConvertItemGridCard(
                                             modifier = Modifier.animateItem(
                                                 fadeInSpec = if (reduceMotion) null else tween(220),
-                                                placementSpec = if (reduceMotion) null else spring(
-                                                    dampingRatio = 0.9f, stiffness = 380f),
+                                                placementSpec = if (reduceMotion) null else spring(dampingRatio = 0.9f, stiffness = 380f),
                                                 fadeOutSpec = if (reduceMotion) null else tween(180)
                                             ),
                                             ci = ci,
@@ -560,8 +559,7 @@ fun MainScreen(
                                         ConvertItemRow(
                                             modifier = Modifier.animateItem(
                                                 fadeInSpec = if (reduceMotion) null else tween(220),
-                                                placementSpec = if (reduceMotion) null else spring(
-                                                    dampingRatio = 0.9f, stiffness = 380f),
+                                                placementSpec = if (reduceMotion) null else spring(dampingRatio = 0.9f, stiffness = 380f),
                                                 fadeOutSpec = if (reduceMotion) null else tween(180)
                                             ),
                                             ci = ci,

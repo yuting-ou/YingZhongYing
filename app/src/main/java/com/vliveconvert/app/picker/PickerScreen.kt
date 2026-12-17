@@ -140,7 +140,6 @@ import com.vliveconvert.app.ui.glassSurface
 import com.vliveconvert.app.ui.glassWallpaper
 import com.vliveconvert.app.ui.rememberGlassHazeState
 import dev.chrisbanes.haze.HazeState
-import com.vliveconvert.app.ui.motion.MotionTokens
 import com.vliveconvert.app.ui.theme.DesignTokens
 import com.vliveconvert.app.ui.MediaThumbnail
 import com.vliveconvert.app.ui.clickableNoRipple
@@ -154,6 +153,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.vliveconvert.app.ui.motion.MotionTokens
 
 /**
  * 内置双文件实况照片选择器。
@@ -1151,11 +1151,7 @@ private fun GridCell(
     // 徽章以几何中心为基准的弹簧缩放
     val badgeScale by animateFloatAsState(
         targetValue = if (selected) 1f else 0.85f,
-        animationSpec = if (reduceMotion) snap()
-        else spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = if (reduceMotion) snap() else MotionTokens.BadgePop,
         label = "badgeScale"
     )
 
@@ -1250,14 +1246,14 @@ private fun GridCell(
                         fadeIn(snap()) togetherWith fadeOut(snap())
                     } else {
                         (scaleIn(
-                            initialScale = 0.5f,
+                            initialScale = 0.8f,
                             animationSpec = spring(
                                 dampingRatio = Spring.DampingRatioMediumBouncy,
                                 stiffness = Spring.StiffnessMedium
                             )
                         ) + fadeIn(tween(200))) togetherWith
                                 (scaleOut(
-                                    targetScale = 0.5f,
+                                    targetScale = 0.8f,
                                     animationSpec = tween(150)
                                 ) + fadeOut(tween(150)))
                     }

@@ -30,7 +30,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import com.vliveconvert.app.ui.motion.MotionTokens
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
@@ -114,6 +113,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import com.vliveconvert.app.ui.motion.MotionTokens
 
 /**
  * 按压双轴抖动（liquid-glass 库的 HOVER_X/HOVER_Y 弹簧移植）：
@@ -140,12 +140,12 @@ internal fun rememberPressWobble(
     // 阻尼不同，两轴过冲错开，就是「液滴晃动」
     val x = androidx.compose.animation.core.animateFloatAsState(
         targetValue = target,
-        animationSpec = if (reduce) snap() else spring(dampingRatio = 0.58f, stiffness = 300f),
+        animationSpec = if (reduce) snap() else MotionTokens.PressWobbleX,
         label = "pressScaleX"
     )
     val y = androidx.compose.animation.core.animateFloatAsState(
         targetValue = target,
-        animationSpec = if (reduce) snap() else spring(dampingRatio = 0.45f, stiffness = 150f),
+        animationSpec = if (reduce) snap() else MotionTokens.PressWobbleY,
         label = "pressScaleY"
     )
     return PressScale(x, y)

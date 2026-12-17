@@ -76,10 +76,10 @@ fun PermissionScreen(
         val reduceMotion = LocalReduceMotion.current
         LaunchedEffect(Unit) {
             if (reduceMotion) appear.snapTo(1f)
-            else appear.animateTo(1f, tween(620, easing = EaseOutStrong))
+            else appear.animateTo(1f, tween(360, easing = EaseOutStrong))
         }
         fun reveal(i: Int): Float =
-            ((appear.value - i * 0.14f) / 0.34f).coerceIn(0f, 1f)
+            ((appear.value - i * 0.08f) / 0.34f).coerceIn(0f, 1f)
 
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())

@@ -16,10 +16,10 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
@@ -104,6 +104,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.lerp
+import com.vliveconvert.app.ui.motion.MotionTokens
 
 /**
  * 找回位置（v2.6.0-test28：检测重做 + 视觉对齐选择器网格语言）。
@@ -751,11 +752,7 @@ private fun RecoveryGridCell(
     )
     val badgeScale by animateFloatAsState(
         targetValue = if (selected) 1f else 0.85f,
-        animationSpec = if (reduceMotion) snap()
-        else spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = if (reduceMotion) snap() else MotionTokens.BadgePop,
         label = "badgeScale"
     )
 

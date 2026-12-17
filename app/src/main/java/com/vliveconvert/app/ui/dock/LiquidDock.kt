@@ -2,9 +2,11 @@ package com.vliveconvert.app.ui.dock
 
 
 import androidx.compose.animation.core.Animatable
+import com.vliveconvert.app.ui.motion.MotionTokens
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -89,8 +91,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.zIndex
 import com.vliveconvert.app.ui.LocalReduceMotion
+import com.vliveconvert.app.ui.EaseOutStrong
 import com.vliveconvert.app.ui.isDarkGlass
 import com.vliveconvert.app.ui.theme.DesignTokens
+import com.vliveconvert.app.ui.theme.statusColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -264,7 +268,7 @@ internal fun LiquidDock(
                                 if (reduceMotion) snap()
                                 // 放大镜要「啪」地弹出，不是果冻：接近临界阻尼 + 高刚度，
                                 // 轻微回弹一次即定（0.66/460 会荡两三下，手感发飘）
-                                else spring(dampingRatio = 0.82f, stiffness = 520f)
+                                else MotionTokens.DockLensEnter
                             )
                         }
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -314,7 +318,7 @@ internal fun LiquidDock(
                                     targetValue = targetX,
                                     // 0.55/300 是「果冻荡回」：快速轻甩后透镜来回晃好几秒。
                                     // 提到 0.75/380：一次轻微回弹即定，带速度也稳
-                                    animationSpec = spring(dampingRatio = 0.75f, stiffness = 380f),
+                                    animationSpec = MotionTokens.DockLensRelease,
                                     // 钳制极端甩速：再快也只按这个上限衰减，避免过冲环
                                     initialVelocity = velocity.coerceIn(-3000f, 3000f)
                                 ) { v, _ -> lensX = v }
@@ -325,7 +329,7 @@ internal fun LiquidDock(
                             scope.launch {
                                 lensAmount.animateTo(
                                     0f,
-                                    spring(dampingRatio = 0.80f, stiffness = 480f)
+                                    MotionTokens.DockLensCollapse
                                 )
                             }
                         }
@@ -728,6 +732,16 @@ private fun ConvertSlot(
     else lerp(primary, Color.White, 0.14f)
     val gradBottom = if (dark) primary else lerp(primary, Color.Black, 0.08f)
     val contentColor = MaterialTheme.colorScheme.onPrimary
+    val reduceMotion = LocalReduceMotion.current
+    // 完成节拍：主键向外扩散一圈 success 色细环（≈500ms，一次）
+    val pulse = remember { Animatable(0f) }
+    LaunchedEffect(finishedBeat) {
+        if (finishedBeat && !reduceMotion) {
+            pulse.snapTo(0f)
+            pulse.animateTo(1f, tween(500, easing = EaseOutStrong))
+        }
+    }
+
     val label = when {
         finishedBeat && !isConverting -> "完成"
         isConverting -> "取消转换"
@@ -814,6 +828,17 @@ private fun ConvertSlot(
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
+            }
+            if (pulse.value > 0f && pulse.value < 1f) {
+                val successColor = statusColors.success
+                Canvas(Modifier.matchParentSize()) {
+                    val t = pulse.value
+                    drawCircle(
+                        color = successColor.copy(alpha = (1f - t) * 0.35f),
+                        radius = size.minDimension / 2f * (0.7f + 0.5f * t),
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                }
             }
         }
     }
