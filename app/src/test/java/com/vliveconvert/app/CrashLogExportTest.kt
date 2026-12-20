@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.vliveconvert.app.service.ConvertCenter
 import org.junit.Assert.assertEquals
@@ -92,6 +93,10 @@ class CrashLogExportTest {
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         assertTrue("前置：应已在设置页", flag("showSettings"))
+        // 手风琴改版后「记录与诊断」组默认收起：先点开分组标题露出日志行
+        compose.onNodeWithText("记录与诊断").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
     }
 
     private fun tapExportRow() {

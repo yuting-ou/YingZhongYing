@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.vliveconvert.app.service.ConvertCenter
 import org.junit.Assert.assertEquals
@@ -78,6 +79,13 @@ class BackNavigationTest {
         compose.waitForIdle()
     }
 
+    /** 手风琴改版后「工具」组默认收起：先点开分组标题再点工具行 */
+    private fun expandTools() {
+        compose.onNodeWithText("工具").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+    }
+
     /**
      * 等待一个由 IO 协程回主线程置上的标志（如进入选择器：先查相册再 showPicker=true）。
      * Robolectric 的 Dispatchers.IO 跑在真实线程上，mainClock 推不动它，只能真等。
@@ -125,6 +133,7 @@ class BackNavigationTest {
         compose.onNodeWithContentDescription("设置").performClick()
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
+        expandTools()
         compose.onNodeWithText("修复文件时间").performClick()
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
@@ -142,6 +151,7 @@ class BackNavigationTest {
         compose.onNodeWithContentDescription("设置").performClick()
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
+        expandTools()
         compose.onNodeWithText("修复破损实况").performClick()
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()

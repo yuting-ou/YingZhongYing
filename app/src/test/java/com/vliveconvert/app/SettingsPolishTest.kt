@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.vliveconvert.app.service.PerfPreset
 import com.vliveconvert.app.ui.SettingsScreen
 import com.vliveconvert.app.ui.theme.VLiveConvertTheme
@@ -58,6 +60,11 @@ class SettingsPolishTest {
         compose.onNodeWithText("转换性能").assertExists()
         compose.onNodeWithText("玻璃效果").assertExists()
         compose.onNodeWithTag("settings_performance_card").assertExists()
+        // 玻璃效果组默认收起：点开分组标题后才出现卡片
+        compose.onNodeWithTag("settings_glass_card").assertDoesNotExist()
+        compose.onNodeWithText("玻璃效果").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
         compose.onNodeWithTag("settings_glass_card").assertExists()
     }
 }

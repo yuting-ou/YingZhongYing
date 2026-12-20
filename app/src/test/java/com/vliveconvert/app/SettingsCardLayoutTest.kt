@@ -58,6 +58,15 @@ class SettingsCardLayoutTest {
             }
         }
         compose.waitForIdle()
+        // 工具与记录两组默认收起：布局断言前先像用户一样展开
+        expand("工具")
+        expand("记录与诊断")
+    }
+
+    private fun expand(title: String) {
+        compose.onNodeWithText(title).performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
     }
 
     private fun action(title: String) = compose.onNode(hasText(title) and hasClickAction())

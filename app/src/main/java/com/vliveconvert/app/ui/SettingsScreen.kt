@@ -44,9 +44,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -62,6 +68,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import android.view.HapticFeedbackConstants
@@ -85,6 +92,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import kotlin.math.roundToInt
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -154,6 +162,15 @@ internal fun SettingsScreen(
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val singleColumn = maxWidth < 340.dp || LocalDensity.current.fontScale >= 1.3f
+            // 手风琴分组：常用组默认展开、低频组默认收起；转换性能组跟「手动挡」数据走
+            var outputOpen by rememberSaveable { mutableStateOf(true) }
+            var postOpen by rememberSaveable { mutableStateOf(true) }
+            var perfOpen by rememberSaveable { mutableStateOf(perf.manual) }
+            var glassOpen by rememberSaveable { mutableStateOf(false) }
+            var lookOpen by rememberSaveable { mutableStateOf(true) }
+            var toolsOpen by rememberSaveable { mutableStateOf(false) }
+            var logsOpen by rememberSaveable { mutableStateOf(false) }
+            var aboutOpen by rememberSaveable { mutableStateOf(true) }
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp).navigationBarsPadding()
@@ -188,242 +205,250 @@ internal fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                SettingsSection("输出")
-                SettingsLinkCard("输出目录", outputRelPath, onEditOutputPath)
-                SettingsSection("转换后处理")
-                SettingsPair(singleColumn,
-                    first = { modifier ->
-                        SettingsToggleCard(
-                            Icons.AutoMirrored.Filled.ArrowForward, "移到相机相册",
-                            "保存到 DCIM/Camera", moveToCamera, !isBusy,
-                            onToggleMoveToCamera, modifier
-                        )
-                    },
-                    second = { modifier ->
-                        SettingsToggleCard(
-                            Icons.Filled.Delete, "删除原图", "转换成功后处理原文件",
-                            deleteOriginal, !isBusy, onToggleDeleteOriginal, modifier
-                        )
-                    }
-                )
-                SettingsSection("转换性能")
-                SettingsCard(modifier = Modifier.testTag("settings_performance_card")) {
-                    SettingsToggleCard(
-                        Icons.Filled.Refresh, "手动调节性能",
-                        if (perf.manual) "手动挡：按下面的旋钮执行"
-                        else "自动挡：按设备内存自动决定（推荐）",
-                        perf.manual, true,
-                        { on ->
-                            onPerfChange(
-                                if (on) perf.applyPreset(com.vliveconvert.app.service.PerfPreset.Balanced)
-                                else perf.copy(manual = false))
+                AccordionSection("输出", "output", outputOpen, { outputOpen = !outputOpen }) {
+                    SettingsLinkCard("输出目录", outputRelPath, onEditOutputPath)
+                }
+                AccordionSection("转换后处理", "post", postOpen, { postOpen = !postOpen }) {
+                    SettingsPair(singleColumn,
+                        first = { modifier ->
+                            SettingsToggleCard(
+                                Icons.AutoMirrored.Filled.ArrowForward, "移到相机相册",
+                                "保存到 DCIM/Camera", moveToCamera, !isBusy,
+                                onToggleMoveToCamera, modifier
+                            )
                         },
-                        Modifier
+                        second = { modifier ->
+                            SettingsToggleCard(
+                                Icons.Filled.Delete, "删除原图", "转换成功后处理原文件",
+                                deleteOriginal, !isBusy, onToggleDeleteOriginal, modifier
+                            )
+                        }
                     )
-                    // 自动↔手动内容切换：淡入+轻上滑（与底栏三态切换同一套曲线）；
-                    // 高度差用 SizeTransform 平滑过渡，减少动效时直切
-                    val reduceMotion = LocalReduceMotion.current
-                    AnimatedContent(
-                        targetState = perf.manual,
-                        transitionSpec = {
-                            if (reduceMotion) {
-                                (fadeIn(snap()) togetherWith fadeOut(snap()))
+                }
+                AccordionSection("转换性能", "perf", perfOpen, { perfOpen = !perfOpen }) {
+                    SettingsCard(modifier = Modifier.testTag("settings_performance_card")) {
+                        SettingsToggleCard(
+                            Icons.Filled.Refresh, "手动调节性能",
+                            if (perf.manual) "手动挡：按下面的旋钮执行"
+                            else "自动挡：按设备内存自动决定（推荐）",
+                            perf.manual, true,
+                            { on ->
+                                onPerfChange(
+                                    if (on) perf.applyPreset(com.vliveconvert.app.service.PerfPreset.Balanced)
+                                    else perf.copy(manual = false))
+                            },
+                            Modifier
+                        )
+                        // 自动↔手动内容切换：淡入+轻上滑（与底栏三态切换同一套曲线）；
+                        // 高度差用 SizeTransform 平滑过渡，减少动效时直切
+                        val reduceMotion = LocalReduceMotion.current
+                        AnimatedContent(
+                            targetState = perf.manual,
+                            transitionSpec = {
+                                if (reduceMotion) {
+                                    (fadeIn(snap()) togetherWith fadeOut(snap()))
+                                } else {
+                                    (fadeIn(tween(220, easing = EaseOutStrong)) +
+                                        slideInVertically(tween(220, easing = EaseOutStrong)) { it / 6 }
+                                    ) togetherWith
+                                        (fadeOut(tween(140))) using MotionTokens.stateSizeTransform(reduceMotion)
+                                }
+                            },
+                            label = "perfModeSwitch"
+                        ) { manual ->
+                            if (!manual) {
+                                Column {
+                                    Spacer(Modifier.height(12.dp))
+                                    GlassDivider()
+                                    Spacer(Modifier.height(12.dp))
+                                    Text(perfAutoDetail, style = settingsDescriptionStyle(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(deviceInfo, style = settingsDescriptionStyle(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             } else {
-                                (fadeIn(tween(220, easing = EaseOutStrong)) +
-                                    slideInVertically(tween(220, easing = EaseOutStrong)) { it / 6 }
-                                ) togetherWith
-                                    (fadeOut(tween(140))) using MotionTokens.stateSizeTransform(reduceMotion)
-                            }
-                        },
-                        label = "perfModeSwitch"
-                    ) { manual ->
-                        if (!manual) {
-                            Column {
-                                Spacer(Modifier.height(12.dp))
-                                GlassDivider()
-                                Spacer(Modifier.height(12.dp))
-                                Text(perfAutoDetail, style = settingsDescriptionStyle(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.height(4.dp))
-                                Text(deviceInfo, style = settingsDescriptionStyle(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        } else {
-                            Column {
-                                Spacer(Modifier.height(12.dp))
-                                GlassDivider()
-                                Spacer(Modifier.height(12.dp))
-                                Text("一键预设（填充下面四个旋钮）", style = settingsDescriptionStyle(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.height(6.dp))
-                                // 量墨迹：InlineTextButton 文字内边距 10dp，行整体左移 10dp
-                                // 让「省电/均衡/性能」的字左缘与下方旋钮标题左缘对齐
-                                val view = LocalView.current
-                                GlassChipRow(
-                                    labels = com.vliveconvert.app.service.PerfPreset.entries.map { it.label },
-                                    descriptions = com.vliveconvert.app.service.PerfPreset.entries.map {
-                                        "转换预设${it.label}"
-                                    },
-                                    onSelect = { index ->
-                                        val p = com.vliveconvert.app.service.PerfPreset.entries[index]
-                                        // 预设是「一键落定」：CONFIRM 触觉 + 旋钮弹簧滑移到新值
-                                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                                        onPerfChange(perf.applyPreset(p))
+                                Column {
+                                    Spacer(Modifier.height(12.dp))
+                                    GlassDivider()
+                                    Spacer(Modifier.height(12.dp))
+                                    Text("一键预设（填充下面四个旋钮）", style = settingsDescriptionStyle(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(Modifier.height(6.dp))
+                                    // 量墨迹：InlineTextButton 文字内边距 10dp，行整体左移 10dp
+                                    // 让「省电/均衡/性能」的字左缘与下方旋钮标题左缘对齐
+                                    val view = LocalView.current
+                                    GlassChipRow(
+                                        labels = com.vliveconvert.app.service.PerfPreset.entries.map { it.label },
+                                        descriptions = com.vliveconvert.app.service.PerfPreset.entries.map {
+                                            "转换预设${it.label}"
+                                        },
+                                        onSelect = { index ->
+                                            val p = com.vliveconvert.app.service.PerfPreset.entries[index]
+                                            // 预设是「一键落定」：CONFIRM 触觉 + 旋钮弹簧滑移到新值
+                                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                            onPerfChange(perf.applyPreset(p))
+                                        }
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    PerfSlider("转换并发", "并发 ${perf.concurrency} 张",
+                                        perf.concurrency.toFloat(), 1f..8f, steps = 6, hapticStep = true
+                                    ) { v ->
+                                        onPerfChange(perf.copy(concurrency = v.roundToInt().coerceIn(1, 8)))
                                     }
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                PerfSlider("转换并发", "并发 ${perf.concurrency} 张",
-                                    perf.concurrency.toFloat(), 1f..8f, steps = 6, hapticStep = true
-                                ) { v ->
-                                    onPerfChange(perf.copy(concurrency = v.roundToInt().coerceIn(1, 8)))
+                                    PerfSlider("内存预算上限", "约 ${perf.memoryLimitMb} MB",
+                                        perf.memoryLimitMb.toFloat(),
+                                        128f..com.vliveconvert.app.service.PerfSettings.memoryUpperMb().toFloat(),
+                                        steps = 0, hapticStep = false
+                                    ) { v ->
+                                        onPerfChange(perf.copy(memoryLimitMb = v.roundToInt()
+                                            .coerceIn(128, com.vliveconvert.app.service.PerfSettings.memoryUpperMb())))
+                                    }
+                                    PerfSlider("相册扫描线程", "${perf.scanThreads} 个",
+                                        perf.scanThreads.toFloat(), 1f..8f, steps = 6, hapticStep = true
+                                    ) { v ->
+                                        onPerfChange(perf.copy(scanThreads = v.roundToInt().coerceIn(1, 8)))
+                                    }
+                                    PerfSlider("缩略图线程", "${perf.thumbThreads} 个",
+                                        perf.thumbThreads.toFloat(), 1f..8f, steps = 6, hapticStep = true
+                                    ) { v ->
+                                        onPerfChange(perf.copy(thumbThreads = v.roundToInt().coerceIn(1, 8)))
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        "修改对下一批转换生效；拧过头也有内存预算闸和自动重试兜底。",
+                                        style = settingsDescriptionStyle(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
-                                PerfSlider("内存预算上限", "约 ${perf.memoryLimitMb} MB",
-                                    perf.memoryLimitMb.toFloat(),
-                                    128f..com.vliveconvert.app.service.PerfSettings.memoryUpperMb().toFloat(),
-                                    steps = 0, hapticStep = false
-                                ) { v ->
-                                    onPerfChange(perf.copy(memoryLimitMb = v.roundToInt()
-                                        .coerceIn(128, com.vliveconvert.app.service.PerfSettings.memoryUpperMb())))
-                                }
-                                PerfSlider("相册扫描线程", "${perf.scanThreads} 个",
-                                    perf.scanThreads.toFloat(), 1f..8f, steps = 6, hapticStep = true
-                                ) { v ->
-                                    onPerfChange(perf.copy(scanThreads = v.roundToInt().coerceIn(1, 8)))
-                                }
-                                PerfSlider("缩略图线程", "${perf.thumbThreads} 个",
-                                    perf.thumbThreads.toFloat(), 1f..8f, steps = 6, hapticStep = true
-                                ) { v ->
-                                    onPerfChange(perf.copy(thumbThreads = v.roundToInt().coerceIn(1, 8)))
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "修改对下一批转换生效；拧过头也有内存预算闸和自动重试兜底。",
-                                    style = settingsDescriptionStyle(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
                     }
                 }
 
-                SettingsSection("玻璃效果")
-                SettingsCard(modifier = Modifier.testTag("settings_glass_card")) {
-                    Text("玻璃画质", style = settingsCardTitleStyle(),
-                        color = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.height(2.dp))
-                    val qualityView = LocalView.current
-                    GlassSegmented(
-                        options = com.vliveconvert.app.service.GlassQuality.entries,
-                        selected = perf.glassQuality,
-                        label = { it.label },
-                        description = { "玻璃画质${it.label}" },
-                        onSelect = { q ->
-                            // 与转换预设同一套「一键落定」反馈
-                            qualityView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                            onPerfChange(perf.copy(glassQuality = q))
-                        }
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text("只降光学成本，不改变「是玻璃」；标准=当前观感。",
-                        style = settingsDescriptionStyle(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(12.dp))
-                    // 与本页其它开关同一约定：点标签整行即切换（toggleable 挂 Row，
-                    // Switch 只作显示，避免双触发）
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .toggleable(
-                                value = perf.pauseGlassOnScroll,
-                                role = Role.Switch,
-                                onValueChange = { onPerfChange(perf.copy(pauseGlassOnScroll = it)) }),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("滚动时降低玻璃成本", style = settingsCardTitleStyle(),
-                                color = MaterialTheme.colorScheme.onSurface)
-                            Text("滚动/惯性期间临时降采样，停手即恢复", style = settingsDescriptionStyle(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        GlassSwitch(
-                            checked = perf.pauseGlassOnScroll,
-                            enabled = true
+                AccordionSection("玻璃效果", "glass", glassOpen, { glassOpen = !glassOpen }) {
+                    SettingsCard(modifier = Modifier.testTag("settings_glass_card")) {
+                        Text("玻璃画质", style = settingsCardTitleStyle(),
+                            color = MaterialTheme.colorScheme.onSurface)
+                        Spacer(Modifier.height(2.dp))
+                        val qualityView = LocalView.current
+                        GlassSegmented(
+                            options = com.vliveconvert.app.service.GlassQuality.entries,
+                            selected = perf.glassQuality,
+                            label = { it.label },
+                            description = { "玻璃画质${it.label}" },
+                            onSelect = { q ->
+                                // 与转换预设同一套「一键落定」反馈
+                                qualityView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                onPerfChange(perf.copy(glassQuality = q))
+                            }
                         )
+                        Spacer(Modifier.height(4.dp))
+                        Text("只降光学成本，不改变「是玻璃」；标准=当前观感。",
+                            style = settingsDescriptionStyle(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(12.dp))
+                        // 与本页其它开关同一约定：点标签整行即切换（toggleable 挂 Row，
+                        // Switch 只作显示，避免双触发）
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .toggleable(
+                                    value = perf.pauseGlassOnScroll,
+                                    role = Role.Switch,
+                                    onValueChange = { onPerfChange(perf.copy(pauseGlassOnScroll = it)) }),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("滚动时降低玻璃成本", style = settingsCardTitleStyle(),
+                                    color = MaterialTheme.colorScheme.onSurface)
+                                Text("滚动/惯性期间临时降采样，停手即恢复", style = settingsDescriptionStyle(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            GlassSwitch(
+                                checked = perf.pauseGlassOnScroll,
+                                enabled = true
+                            )
+                        }
                     }
                 }
-                SettingsSection("外观")
-                SettingsPair(singleColumn,
-                    first = { modifier ->
-                        SettingsToggleCard(
-                            Icons.Filled.Star, "跟随系统取色", "莫奈取色，关闭回品牌蓝",
-                            dynamicColor, true, onToggleDynamicColor, modifier
-                        )
-                    },
-                    second = { modifier ->
-                        SettingsToggleCard(
-                            // core 图标集无「暂停/动效」类图标；图标仅装饰，语义由文字承担
-                            Icons.Filled.PlayArrow, "减少动效", "减少高光与弹窗动画",
-                            reduceMotion, true, onToggleReduceMotion, modifier
-                        )
-                    }
-                )
-                SettingsSection("工具")
-                SettingsPair(singleColumn,
-                    first = { modifier ->
-                        SettingsToolCard(
-                            Icons.Filled.DateRange, "修复文件时间", "按拍摄时间校正",
-                            onOpenFixTime, modifier
-                        )
-                    },
-                    second = { modifier ->
-                        SettingsToolCard(
-                            Icons.Filled.Build, "修复破损实况", "合并成实况，保留原文件",
-                            onOpenBrokenRepair, modifier
-                        )
-                    }
-                )
-                Spacer(Modifier.height(12.dp))
-                SettingsPair(singleColumn,
-                    first = { modifier ->
-                        SettingsToolCard(
-                            Icons.Filled.Place, "找回位置", "体检产物位置，选中修复并可导出诊断报告",
-                            onRepairLocationDisplay, modifier, available = !isBusy
-                        )
-                    },
-                    second = { modifier ->
-                        SettingsToolCard(
-                            Icons.AutoMirrored.Filled.ArrowForward, "移动输出到相册",
-                            "已有产物搬进相机相册", onMoveOutputsToCamera,
-                            modifier, available = !isBusy
-                        )
-                    }
-                )
-                SettingsSection("记录与诊断")
-                SettingsLinkCard(
-                    "转换与修复记录（$batchLogCount）", "查看最近 50 批的结果与产物",
-                    onOpenBatchLog
-                )
-                Spacer(Modifier.height(12.dp))
-                SettingsPair(singleColumn,
-                    first = { modifier ->
-                        SettingsToolCard(
-                            Icons.Filled.Share, "导出崩溃日志（$crashLogCount）",
-                            "导出到 Download", onExportCrashLogs,
-                            modifier
-                        )
-                    },
-                    second = { modifier ->
-                        SettingsToolCard(
-                            Icons.Filled.Delete, "清空崩溃日志", "删除后不可恢复",
-                            onClearCrashLogs, modifier,
-                            available = crashLogCount > 0, destructive = true
-                        )
-                    }
-                )
-                SettingsSection("关于")
-                SettingsLinkCard(
-                    "关于与开源许可", "版本信息与 GPL-3.0 许可证", onOpenAbout
-                )
+                AccordionSection("外观", "look", lookOpen, { lookOpen = !lookOpen }) {
+                    SettingsPair(singleColumn,
+                        first = { modifier ->
+                            SettingsToggleCard(
+                                Icons.Filled.Star, "跟随系统取色", "莫奈取色，关闭回品牌蓝",
+                                dynamicColor, true, onToggleDynamicColor, modifier
+                            )
+                        },
+                        second = { modifier ->
+                            SettingsToggleCard(
+                                // core 图标集无「暂停/动效」类图标；图标仅装饰，语义由文字承担
+                                Icons.Filled.PlayArrow, "减少动效", "减少高光与弹窗动画",
+                                reduceMotion, true, onToggleReduceMotion, modifier
+                            )
+                        }
+                    )
+                }
+                AccordionSection("工具", "tools", toolsOpen, { toolsOpen = !toolsOpen }) {
+                    SettingsPair(singleColumn,
+                        first = { modifier ->
+                            SettingsToolCard(
+                                Icons.Filled.DateRange, "修复文件时间", "按拍摄时间校正",
+                                onOpenFixTime, modifier
+                            )
+                        },
+                        second = { modifier ->
+                            SettingsToolCard(
+                                Icons.Filled.Build, "修复破损实况", "合并成实况，保留原文件",
+                                onOpenBrokenRepair, modifier
+                            )
+                        }
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    SettingsPair(singleColumn,
+                        first = { modifier ->
+                            SettingsToolCard(
+                                Icons.Filled.Place, "找回位置", "体检产物位置，选中修复并可导出诊断报告",
+                                onRepairLocationDisplay, modifier, available = !isBusy
+                            )
+                        },
+                        second = { modifier ->
+                            SettingsToolCard(
+                                Icons.AutoMirrored.Filled.ArrowForward, "移动输出到相册",
+                                "已有产物搬进相机相册", onMoveOutputsToCamera,
+                                modifier, available = !isBusy
+                            )
+                        }
+                    )
+                }
+                AccordionSection("记录与诊断", "logs", logsOpen, { logsOpen = !logsOpen }) {
+                    SettingsLinkCard(
+                        "转换与修复记录（$batchLogCount）", "查看最近 50 批的结果与产物",
+                        onOpenBatchLog
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    SettingsPair(singleColumn,
+                        first = { modifier ->
+                            SettingsToolCard(
+                                Icons.Filled.Share, "导出崩溃日志（$crashLogCount）",
+                                "导出到 Download", onExportCrashLogs,
+                                modifier
+                            )
+                        },
+                        second = { modifier ->
+                            SettingsToolCard(
+                                Icons.Filled.Delete, "清空崩溃日志", "删除后不可恢复",
+                                onClearCrashLogs, modifier,
+                                available = crashLogCount > 0, destructive = true
+                            )
+                        }
+                    )
+                }
+                AccordionSection("关于", "about", aboutOpen, { aboutOpen = !aboutOpen }) {
+                    SettingsLinkCard(
+                        "关于与开源许可", "版本信息与 GPL-3.0 许可证", onOpenAbout
+                    )
+                }
                 Spacer(Modifier.height(24.dp))
                 Text(
                     "$appName $versionName · 本地处理，不联网",
@@ -437,31 +462,155 @@ internal fun SettingsScreen(
     }
 }
 
+/**
+ * 可折叠设置分组（手风琴）：整行玻璃条是 ≥48dp 的触控热区，点按展开 / 收起。
+ * 折叠只是隐藏、组内卡片原样保留；箭头 180° 翻转 + 内容 220ms 自上而下展开，
+ * 退场 160ms；开启「减少动效」时瞬时切换且不播放按压缩放。
+ */
 @Composable
-private fun SettingsSection(title: String) {
-    // 与其它页的「卡片底 → 分段头」间距一致（此前这里是裸 24dp，另两页用 SectionTop=16dp）
-    Spacer(Modifier.height(DesignTokens.SectionTop))
-    Row(
-        // start = 0：短横线要和卡片左缘同一条竖线（此前 12dp 缩进让它悬在卡片外侧一格）
-        Modifier.padding(start = 0.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+private fun AccordionSection(
+    title: String,
+    tag: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val dark = isDarkGlass()
+    val reduceMotion = LocalReduceMotion.current
+    val primary = MaterialTheme.colorScheme.primary
+    val base = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
+    val labelColor = if (expanded) MaterialTheme.colorScheme.onSurface
+    else MaterialTheme.colorScheme.onSurfaceVariant
+    val chevronColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val radius = DesignTokens.CardRadius
+    val shape = continuousShape(radius)
+    val shadowShape = RoundedCornerShape(radius)
+    val interaction = remember { MutableInteractionSource() }
+    val pressScale by rememberPressWobble(interaction)
+    val chevronAngle by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(220, easing = EaseOutStrong),
+        label = "accordionChevron_$tag"
+    )
+    Column(Modifier.fillMaxWidth()) {
+        Spacer(Modifier.height(DesignTokens.SectionTop))
         Box(
             Modifier
-                .width(12.dp)
-                .height(3.dp)
-                .clip(CircleShape)
+                .fillMaxWidth()
+                .heightIn(min = DesignTokens.InteractiveMinHeight)
+                .testTag("settings_acc_$tag")
+                .graphicsLayer { scaleX = pressScale.x.value; scaleY = pressScale.y.value }
+                .clip(shape)
                 .background(
-                    Brush.horizontalGradient(
-                        listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary.copy(alpha = 0f))
+                    Brush.verticalGradient(
+                        listOf(
+                            base.copy(alpha = if (dark) 0.72f else 0.62f),
+                            base.copy(alpha = if (dark) 0.44f else 0.34f)
+                        )
                     )
                 )
-        )
-        // 短横线 12 + 间距 4 = 16dp：标题左缘落到 16 + 16 = 32dp，
-        // 与卡片内容左缘（卡片 16 + 内留白 16）严格同线
-        Spacer(Modifier.width(4.dp))
-        Text(title, style = glassSectionLabelStyle(),
-            modifier = Modifier.semantics { heading() })
+                .border(
+                    1.dp,
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (dark) 0.26f else 0.94f),
+                            Color.White.copy(alpha = if (dark) 0.06f else 0.30f)
+                        )
+                    ),
+                    shadowShape
+                )
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onToggle
+                )
+                .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
+        ) {
+            // 顶高光 + 底部厚度阴影：与 SettingsCard 同一套玻璃材质
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = if (dark) 0.07f else 0.30f), Color.Transparent),
+                        startY = 0f,
+                        endY = 240f
+                    )
+                )
+            )
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = if (dark) 0.12f else 0.05f))
+                    )
+                )
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .width(12.dp)
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(primary, primary.copy(alpha = 0f))
+                            )
+                        )
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    title,
+                    style = glassSectionLabelStyle().copy(color = labelColor),
+                    modifier = Modifier.weight(1f).semantics { heading() }
+                )
+                Spacer(Modifier.width(8.dp))
+                Canvas(
+                    Modifier
+                        .size(20.dp)
+                        .graphicsLayer { rotationZ = chevronAngle }
+                ) {
+                    val stroke = 2.dp.toPx()
+                    val cx = size.width / 2
+                    val cy = size.height / 2
+                    val halfW = 5.dp.toPx()
+                    val halfH = 3.dp.toPx()
+                    drawLine(
+                        chevronColor,
+                        Offset(cx - halfW, cy - halfH),
+                        Offset(cx, cy + halfH),
+                        stroke,
+                        StrokeCap.Round
+                    )
+                    drawLine(
+                        chevronColor,
+                        Offset(cx, cy + halfH),
+                        Offset(cx + halfW, cy - halfH),
+                        stroke,
+                        StrokeCap.Round
+                    )
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = if (reduceMotion) EnterTransition.None
+            else expandVertically(
+                animationSpec = tween(220, easing = EaseOutStrong),
+                expandFrom = Alignment.Top
+            ) + fadeIn(tween(160, easing = EaseOutStrong)),
+            exit = if (reduceMotion) ExitTransition.None
+            else shrinkVertically(
+                animationSpec = tween(160, easing = EaseOutStrong),
+                shrinkTowards = Alignment.Top
+            ) + fadeOut(tween(100))
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(top = DesignTokens.SectionBottom),
+                content = content
+            )
+        }
     }
 }
 

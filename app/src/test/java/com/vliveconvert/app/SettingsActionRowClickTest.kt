@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.vliveconvert.app.ui.SettingsScreen
 import com.vliveconvert.app.ui.theme.VLiveConvertTheme
 import org.junit.Assert.assertTrue
@@ -58,7 +59,11 @@ class SettingsActionRowClickTest {
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("移动输出到相册").performClick()
+        // 手风琴改版后「工具」组默认收起：先点开分组标题再点工具行
+        compose.onNodeWithText("工具").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        compose.onNodeWithText("移动输出到相册").performScrollTo().performClick()
         compose.waitForIdle()
         return fired
     }

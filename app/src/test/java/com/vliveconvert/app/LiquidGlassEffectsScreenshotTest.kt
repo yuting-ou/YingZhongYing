@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.swipe
@@ -193,8 +194,12 @@ class LiquidGlassEffectsScreenshotTest {
             }
         }
         compose.waitForIdle()
+        // 手风琴改版后「玻璃效果」组默认收起：先点开分组标题
+        compose.onNodeWithText("玻璃效果").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
         // 点「流畅」：旅行透镜过胀 + 滑块位移的中途帧
-        compose.onNodeWithText("流畅").performClick()
+        compose.onNodeWithText("流畅").performScrollTo().performClick()
         compose.mainClock.advanceTimeBy(120)
         compose.waitForIdle()
         shot("lg_segment_travel")

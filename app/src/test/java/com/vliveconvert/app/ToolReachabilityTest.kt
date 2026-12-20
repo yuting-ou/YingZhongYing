@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.vliveconvert.app.service.ConvertCenter
 import org.junit.After
@@ -120,6 +121,13 @@ class ToolReachabilityTest {
         compose.onNodeWithText("转换后处理").assertExists()
     }
 
+    /** 手风琴改版后「工具」组默认收起：真实用户先点开分组标题，再点工具行 */
+    private fun openTools() {
+        compose.onNodeWithText("工具").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+    }
+
     // ---------- 设置页：每一行都要有可观察结果 ----------
 
     @Test
@@ -136,6 +144,7 @@ class ToolReachabilityTest {
     fun settingsRow_fixTime_withoutAllFilesAccess_guidesToGrant() {
         ShadowExternalStorageAccess.granted = false
         openSettings()
+        openTools()
         compose.onNodeWithText("修复文件时间").performClick()
         compose.waitForIdle()
         assertTrue("缺权限时必须弹授权引导", flag("showAllFilesDialog"))
@@ -146,6 +155,7 @@ class ToolReachabilityTest {
     fun settingsRow_fixTime_withAllFilesAccess_entersThePage() {
         ShadowExternalStorageAccess.granted = true
         openSettings()
+        openTools()
         compose.onNodeWithText("修复文件时间").performClick()
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
@@ -160,6 +170,7 @@ class ToolReachabilityTest {
     @Test
     fun settingsRow_brokenRepair_entersThePage() {
         openSettings()
+        openTools()
         compose.onNodeWithText("修复破损实况").performClick()
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
@@ -170,6 +181,7 @@ class ToolReachabilityTest {
 
     @Test
     fun settingsRow_moveOutputs_speaksInsteadOfSwallowingTheTap() {        openSettings()
+        openTools()
         ConvertCenter.statusText = ""
         compose.onNodeWithText("移动输出到相册").performClick()
         awaitUntil("点「移动输出到相册」后状态行应给出可读结果") {
@@ -184,6 +196,7 @@ class ToolReachabilityTest {
     @Test
     fun settingsRow_moveOutputs_whileConverting_explainsWhyItRefused() {
         openSettings()
+        openTools()
         ConvertCenter.isConverting = true
         ConvertCenter.statusText = ""
         compose.waitForIdle()
@@ -201,6 +214,7 @@ class ToolReachabilityTest {
     fun fixTimeScreen_unselectedFixSpeaks_andBackReturnsToSettings() {
         ShadowExternalStorageAccess.granted = true
         openSettings()
+        openTools()
         compose.onNodeWithText("修复文件时间").performClick()
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()

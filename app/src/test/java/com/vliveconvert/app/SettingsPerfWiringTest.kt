@@ -110,6 +110,11 @@ class SettingsPerfWiringTest {
     @Test
     fun modeSwitchToManualEmitsBalanced() {
         setContent(PerfSettings(manual = false))
+        // 自动挡下性能组默认收起：先点开分组标题露出「手动调节性能」
+        scrollTo("转换性能")
+        compose.onNodeWithText("转换性能").performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
         scrollTo("手动调节性能")
         compose.onNodeWithText("手动调节性能").performClick()
         compose.waitForIdle()
