@@ -122,7 +122,8 @@ internal fun OriginalViewerErrorState(
             Spacer(Modifier.height(4.dp))
             InlineTextButton(
                 text = "在相册中打开",
-                contentColor = MaterialTheme.colorScheme.primary,
+                // 动作预算：次级恢复动作让位给「重试」这一个 primary
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 onClick = onOpenInGallery,
                 style = androidx.compose.ui.text.TextStyle(
                     fontSize = DesignTokens.Body,

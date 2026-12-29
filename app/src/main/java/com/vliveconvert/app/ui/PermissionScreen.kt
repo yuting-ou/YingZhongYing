@@ -3,9 +3,6 @@ package com.vliveconvert.app.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -22,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
@@ -34,7 +30,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -119,6 +114,8 @@ fun PermissionScreen(
                 )
                 Spacer(Modifier.height(24.dp))
 
+                // 四条说明的句尾词粘成整体（unbreakable）：说明列只有「屏宽 − 114dp」宽，
+                // 320dp 加大字号下会换行，不粘则末行只剩「片。」这样的孤字
                 PermissionSection(
                     title = "必需权限",
                     subtitle = "缺少后无法开始",
@@ -128,16 +125,14 @@ fun PermissionScreen(
                     PermissionRow(
                         kind = PermissionKind.Photo,
                         title = "照片权限",
-                        impact = "没有它，无法扫描相册中的实况照片。",
-                        badge = "必需",
+                        impact = "没有它，无法扫描相册中的实况${unbreakable("照片")}。",
                         tint = MaterialTheme.colorScheme.primary
                     )
                     GlassDivider()
                     PermissionRow(
                         kind = PermissionKind.Video,
                         title = "视频权限",
-                        impact = "没有它，找不到伴生 MP4，无法完成转换。",
-                        badge = "必需",
+                        impact = "没有它，找不到伴生 MP4，无法完成${unbreakable("转换")}。",
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -152,16 +147,14 @@ fun PermissionScreen(
                     PermissionRow(
                         kind = PermissionKind.Location,
                         title = "位置权限",
-                        impact = "没有它，转换后的照片会丢失 GPS 地点。",
-                        badge = "建议",
+                        impact = "没有它，转换后的照片会丢失 GPS ${unbreakable("地点")}。",
                         tint = statusColors.warning
                     )
                     GlassDivider()
                     PermissionRow(
                         kind = PermissionKind.Notification,
                         title = "通知权限",
-                        impact = "没有它，仍可转换，但不会显示完成通知。",
-                        badge = "建议",
+                        impact = "没有它，仍可转换，但不会显示完成${unbreakable("通知")}。",
                         tint = MaterialTheme.colorScheme.tertiary
                     )
                 }
@@ -283,9 +276,9 @@ private fun PermissionRow(
     kind: PermissionKind,
     title: String,
     impact: String,
-    badge: String,
     tint: Color
 ) {
+    // 行内不再挂「必需/建议」胶囊：组标题已经说明分组，同一语义不重复四遍（v3.1.0 去重）
     Row(
         Modifier.fillMaxWidth().heightIn(min = 72.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -302,20 +295,6 @@ private fun PermissionRow(
             Text(
                 impact,
                 style = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            Modifier
-                .clip(CircleShape)
-                .background(tint.copy(alpha = 0.14f))
-                .border(1.dp, tint.copy(alpha = 0.28f), CircleShape)
-                .padding(horizontal = 10.dp, vertical = 4.dp)
-        ) {
-            Text(
-                badge,
-                style = TextStyle(fontSize = DesignTokens.BodySmall, fontWeight = FontWeight.Medium, color = tint),
-                maxLines = 1
             )
         }
     }

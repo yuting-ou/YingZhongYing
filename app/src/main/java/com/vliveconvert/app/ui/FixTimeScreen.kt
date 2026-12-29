@@ -231,7 +231,9 @@ fun FixTimeScreen(
                 )
                 Text(
                     if (LocalDensity.current.fontScale >= 1.3f) "按拍摄时间校正修改时间"
-                    else "按文件名中的拍摄时间修正「修改时间」",
+                    // 引号里的字段名粘成整体：副标题列只有「屏宽 − 132dp」宽，360dp 默认字号下
+                    // 整句放不下一行，不粘就断成「…修正「修改时 / 间」」
+                    else "按文件名中的拍摄时间修正" + unbreakable("「修改时间」"),
                     style = glassSubtitleStyle()
                 )
             }
@@ -294,7 +296,8 @@ fun FixTimeScreen(
                     .clickableNoRipple(onClick = { if (n > 0) toggleGroup(displayOrder) }),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("全选", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                // 动作预算：全选是批量辅助动作，不与「修复所选时间」抢 primary
+                Text("全选", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.size(4.dp))
                 CircleTriCheckbox(
                     state = when {

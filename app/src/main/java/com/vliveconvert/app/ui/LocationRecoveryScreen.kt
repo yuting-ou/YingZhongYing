@@ -967,7 +967,8 @@ private fun LocSectionHeader(entry: LocEntry.Section, selected: Set<String>) {
                     Text(
                         " · ${entry.expandLabel}",
                         fontSize = DesignTokens.SectionSub,
-                        color = MaterialTheme.colorScheme.primary
+                        // 动作预算：展开提示是辅助信息，不与页面主动作抢 primary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

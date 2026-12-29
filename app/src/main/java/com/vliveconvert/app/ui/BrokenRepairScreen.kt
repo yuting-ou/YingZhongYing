@@ -296,19 +296,25 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                         .heightIn(min = 32.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        when {
-                            scanning -> "扫描中 ${scanProgress.first}/${scanProgress.second}"
-                            scanError != null -> "扫描失败"
-                            fixing -> "合并中…"
-                            candidates.isEmpty() -> "未发现破损实况"
-                            else -> buildString {
-                                append("可合并 ${repairable.size}")
-                                if (corrupted.isNotEmpty()) append(" · 视频损坏 ${corrupted.size}")
-                            }
-                        },
-                        style = glassSubtitleStyle(), modifier = Modifier.weight(1f)
-                    )
+                    // 空态不再重复「未发现破损实况」：下方空态卡标题已经说了同一句话（v3.1.0 去重）
+                    val toolLabel = when {
+                        scanning -> "扫描中 ${scanProgress.first}/${scanProgress.second}"
+                        scanError != null -> "扫描失败"
+                        fixing -> "合并中…"
+                        candidates.isEmpty() -> ""
+                        else -> buildString {
+                            append("可合并 ${repairable.size}")
+                            if (corrupted.isNotEmpty()) append(" · 视频损坏 ${corrupted.size}")
+                        }
+                    }
+                    if (toolLabel.isNotEmpty()) {
+                        Text(
+                            toolLabel,
+                            style = glassSubtitleStyle(), modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                     if (!scanning && !fixing && repairable.isNotEmpty()) {
                         Text(
                             "已选 ${selected.size} 张",
@@ -319,7 +325,9 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                         Spacer(Modifier.width(10.dp))
                         InlineTextButton(
                             text = if (allSelected) "取消全选" else "全选",
-                            contentColor = MaterialTheme.colorScheme.primary,
+                            // 动作预算：与修复时间页同一口径——全选是批量辅助动作，
+                            // 不与底部的合并主动作抢 primary
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = TextStyle(fontSize = DesignTokens.ToolRowText),
                             // 本行已在外层 Column 的 16dp 页边距内，而文字按钮的墨迹
                             // 比触控框再缩进 10dp；向右偏移 10dp 才能与卡片右缘的
@@ -398,8 +406,9 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                             )
                             BrokenContentState.Empty -> GlassEmptyErrorState(
                                 title = "没有发现破损实况",
-                                description = "只有「糊 JPG + 同名 MP4」的成对文件会出现在这里；" +
-                                    "MP4 缺失或被截断时不列为可合并项。",
+                                // 与三步引导卡「配对文件」一句重叠，压短到只保留扫描口径
+                                description = "只有「糊 JPG + 同名 MP4」的成对文件会出现；" +
+                                    "MP4 缺失或被截断时不" + unbreakable("列出") + "。",
                                 modifier = Modifier.fillMaxWidth().testTag("brokenEmptyState"),
                                 actionLabel = "重新扫描",
                                 onAction = { if (!scanning) startScan() }

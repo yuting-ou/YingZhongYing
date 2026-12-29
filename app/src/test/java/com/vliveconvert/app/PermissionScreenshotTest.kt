@@ -96,10 +96,11 @@ class PermissionScreenshotTest {
         assertTrue("request button must keep a 48dp touch target",
             button.height >= 48f * compose.activity.resources.displayMetrics.density)
 
-        compose.onNodeWithText("没有它，无法扫描相册中的实况照片。").assertExists()
-        compose.onNodeWithText("没有它，找不到伴生 MP4，无法完成转换。").assertExists()
-        compose.onNodeWithText("没有它，转换后的照片会丢失 GPS 地点。").assertExists()
-        compose.onNodeWithText("没有它，仍可转换，但不会显示完成通知。").assertExists()
+        // 四条说明的句尾词被 unbreakable() 粘过（字间有不可见的 WORD JOINER），按前缀包含匹配
+        compose.onNodeWithText("没有它，无法扫描相册中的实况照", substring = true).assertExists()
+        compose.onNodeWithText("没有它，找不到伴生 MP4，无法完成转", substring = true).assertExists()
+        compose.onNodeWithText("没有它，转换后的照片会丢失 GPS 地", substring = true).assertExists()
+        compose.onNodeWithText("没有它，仍可转换，但不会显示完成通", substring = true).assertExists()
 
         compose.onNodeWithTag("permissionRequestButton").performClick()
         assertTrue("request button should invoke the permission request", requested)

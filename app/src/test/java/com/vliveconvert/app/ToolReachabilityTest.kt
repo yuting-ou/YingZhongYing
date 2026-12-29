@@ -101,8 +101,9 @@ class ToolReachabilityTest {
         return ((f.get(activity) as? androidx.compose.runtime.State<*>)?.value as? String) ?: ""
     }
 
-    private fun countNodes(text: String): Int = try {
-        compose.onAllNodesWithText(text).fetchSemanticsNodes().size
+    /** 语义节点计数；[substring] 为真时按包含匹配（句尾被 unbreakable() 粘过的文案要用它） */
+    private fun countNodes(text: String, substring: Boolean = false): Int = try {
+        compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().size
     } catch (_: Throwable) { 0 }
 
     /** 异步协程写的状态等不到一次 waitForIdle 就够，必须轮询主线程 */
@@ -164,7 +165,7 @@ class ToolReachabilityTest {
 
         assertTrue("点「修复文件时间」必须置上进入标志", flag("showFixTime"))
         assertEquals("画面上必须是修复时间页", 1,
-            countNodes("按文件名中的拍摄时间修正「修改时间」"))
+            countNodes("按文件名中的拍摄时间修正", substring = true))
         assertEquals("设置页内容不应还留在画面上", 0, countNodes("转换后处理"))
     }
 

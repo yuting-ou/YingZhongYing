@@ -72,7 +72,9 @@ class ScreenReachabilityTest {
         }
     }).around(compose)
 
-    private val FIXTIME_MARKER = "按文件名中的拍摄时间修正「修改时间」"
+    // 副标题句尾的「修改时间」被 unbreakable() 粘过（字间有不可见的 WORD JOINER），
+    // 全文匹配会落空；这里只认不随排版调整变化的前半句
+    private val FIXTIME_MARKER = "按文件名中的拍摄时间修正"
     private val SETTINGS_MARKER = "转换后处理"
 
     @Suppress("UNCHECKED_CAST")
@@ -96,14 +98,14 @@ class ScreenReachabilityTest {
 
         assertEquals(
             "从设置页打开「修复文件时间」必须真的切过去（两个标志同时为真时设置页不能赢）",
-            1, countNodes(FIXTIME_MARKER))
+            1, countNodes(FIXTIME_MARKER, substring = true))
         assertEquals("切过去后设置页的内容不应还在画面上",
             0, countNodes(SETTINGS_MARKER))
     }
 
-    /** 语义节点计数（不存在时为 0，不抛） */
-    private fun countNodes(text: String): Int = try {
-        compose.onAllNodesWithText(text).fetchSemanticsNodes().size
+    /** 语义节点计数（不存在时为 0，不抛）；[substring] 为真时按包含匹配 */
+    private fun countNodes(text: String, substring: Boolean = false): Int = try {
+        compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().size
     } catch (_: Throwable) {
         0
     }
