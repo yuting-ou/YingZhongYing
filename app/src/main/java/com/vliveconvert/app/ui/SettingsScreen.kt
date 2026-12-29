@@ -36,10 +36,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -63,6 +60,8 @@ import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.vliveconvert.app.ui.clickableNoRipple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -99,13 +98,21 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import com.vliveconvert.app.service.applyPreset
 import com.vliveconvert.app.ui.theme.DesignTokens
 import com.vliveconvert.app.ui.motion.MotionTokens
+
+/**
+ * 手风琴一段一卡（v3.1.0）：AccordionSection 的组卡提供玻璃材质，
+ * 内容卡片读到该标记后自动去外壳，只留行排版——不再出现卡中卡。
+ */
+private val LocalInAccordionCard = compositionLocalOf { false }
 
 @Composable
 internal fun SettingsScreen(
@@ -176,68 +183,69 @@ internal fun SettingsScreen(
                     .padding(horizontal = 16.dp).navigationBarsPadding()
             ) {
                 Spacer(Modifier.height(12.dp))
-                SettingsCard {
-                    Text(
-                        "已添加 $queueCount 张照片",
-                        style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                // 静态摘要压成一行 caption（v3.1.0 设置页冷静收尾）：与主页胶囊、输出组
+                // 三处重复的口径只留一行。16dp 内边距与下方组卡内容的左缘同一条线。
+                // 断行规则：分隔点跟随后一段（行尾不吊一个「·」），末段粘成整体——
+                // 路径长度可变，这行迟早要换行，不粘的话 360dp 默认目录下就是「…删除原 / 图」
+                Text(
+                    buildAnnotatedString {
+                        append("已添加 $queueCount 张 ·\u00A0输出 ${if (moveToCamera) "DCIM/Camera" else outputRelPath} ·\u00A0")
+                        if (deleteOriginal) {
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.error)) {
+                                append(unbreakable("删除原图"))
+                            }
+                        } else {
+                            append(unbreakable("保留原图"))
+                        }
+                    },
+                    style = settingsDescriptionStyle(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                // 动态反馈行：摘要可以压成一行，反馈不能跟着撤。设置页里的动作——改输出目录、
+                // 移动输出、清空日志、授权、忙时拒绝——都靠 ConvertCenter.statusText 说话；
+                // 撤掉这一行它们就成了「点了没反应」（单测只断言状态变量，看不见这种哑火）。
+                // 有话才出现；比上方静态摘要深一档，读起来是「刚发生的事」而不是又一行小字。
+                if (statusText.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        buildAnnotatedString {
-                            append("输出 ${if (moveToCamera) "DCIM/Camera" else outputRelPath} · ")
-                            if (deleteOriginal) {
-                                withStyle(SpanStyle(color = MaterialTheme.colorScheme.error)) {
-                                    append("删除原图")
-                                }
-                            } else {
-                                append("保留原图")
-                            }
-                        },
+                        statusText,
                         style = settingsDescriptionStyle(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 16.dp).testTag("settings_status_line")
                     )
-                    if (statusText.isNotBlank()) {
-                        Spacer(Modifier.height(10.dp))
-                        GlassDivider()
-                        Spacer(Modifier.height(10.dp))
-                        Text(statusText, style = settingsDescriptionStyle(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
                 }
                 AccordionSection("输出", "output", outputOpen, { outputOpen = !outputOpen }) {
                     SettingsLinkCard("输出目录", outputRelPath, onEditOutputPath)
                 }
                 AccordionSection("转换后处理", "post", postOpen, { postOpen = !postOpen }) {
-                    SettingsPair(singleColumn,
-                        first = { modifier ->
-                            SettingsToggleCard(
-                                Icons.AutoMirrored.Filled.ArrowForward, "移到相机相册",
-                                "保存到 DCIM/Camera", moveToCamera, !isBusy,
-                                onToggleMoveToCamera, modifier
-                            )
-                        },
-                        second = { modifier ->
-                            SettingsToggleCard(
-                                Icons.Filled.Delete, "删除原图", "转换成功后处理原文件",
-                                deleteOriginal, !isBusy, onToggleDeleteOriginal, modifier
-                            )
-                        }
+                    // 磁贴改标准行（v3.1.0）：文字左、开关右，与组标题条同一条阅读轴
+                    SettingsToggleRow(
+                        "移到相机相册", "保存到 DCIM/Camera",
+                        moveToCamera, !isBusy, onToggleMoveToCamera
+                    )
+                    AccordionDivider()
+                    SettingsToggleRow(
+                        "删除原图", "转换成功后处理原${unbreakable("文件")}",
+                        deleteOriginal, !isBusy, onToggleDeleteOriginal
                     )
                 }
                 AccordionSection("转换性能", "perf", perfOpen, { perfOpen = !perfOpen }) {
                     SettingsCard(modifier = Modifier.testTag("settings_performance_card")) {
-                        SettingsToggleCard(
-                            Icons.Filled.Refresh, "手动调节性能",
-                            if (perf.manual) "手动挡：按下面的旋钮执行"
-                            else "自动挡：按设备内存自动决定（推荐）",
+                        // 外层 SettingsCard 已给过 16dp 内容内边距：行内不再缩进
+                        SettingsToggleRow(
+                            "手动调节性能",
+                            // 两条说明末尾的双字词粘成整体：窄行 + 大字号下否则会断成
+                            // 「…旋钮执 / 行」「…决定（推 / 荐）」，后者是 320dp 下的默认状态
+                            if (perf.manual) "手动挡：按下面的旋钮${unbreakable("执行")}"
+                            else "自动挡：按设备内存自动决定${unbreakable("（推荐）")}",
                             perf.manual, true,
                             { on ->
                                 onPerfChange(
                                     if (on) perf.applyPreset(com.vliveconvert.app.service.PerfPreset.Balanced)
                                     else perf.copy(manual = false))
                             },
-                            Modifier
+                            inset = 0.dp
                         )
                         // 自动↔手动内容切换：淡入+轻上滑（与底栏三态切换同一套曲线）；
                         // 高度差用 SizeTransform 平滑过渡，减少动效时直切
@@ -373,20 +381,14 @@ internal fun SettingsScreen(
                     }
                 }
                 AccordionSection("外观", "look", lookOpen, { lookOpen = !lookOpen }) {
-                    SettingsPair(singleColumn,
-                        first = { modifier ->
-                            SettingsToggleCard(
-                                Icons.Filled.Star, "跟随系统取色", "莫奈取色，关闭回品牌蓝",
-                                dynamicColor, true, onToggleDynamicColor, modifier
-                            )
-                        },
-                        second = { modifier ->
-                            SettingsToggleCard(
-                                // core 图标集无「暂停/动效」类图标；图标仅装饰，语义由文字承担
-                                Icons.Filled.PlayArrow, "减少动效", "减少高光与弹窗动画",
-                                reduceMotion, true, onToggleReduceMotion, modifier
-                            )
-                        }
+                    SettingsToggleRow(
+                        "跟随系统取色", "莫奈取色，关闭回品牌蓝",
+                        dynamicColor, true, onToggleDynamicColor
+                    )
+                    AccordionDivider()
+                    SettingsToggleRow(
+                        "减少动效", "减少高光与弹窗动画",
+                        reduceMotion, true, onToggleReduceMotion
                     )
                 }
                 AccordionSection("工具", "tools", toolsOpen, { toolsOpen = !toolsOpen }) {
@@ -399,23 +401,28 @@ internal fun SettingsScreen(
                         },
                         second = { modifier ->
                             SettingsToolCard(
-                                Icons.Filled.Build, "修复破损实况", "合并成实况，保留原文件",
+                                Icons.Filled.Build, "修复破损实况",
+                                // 「合并成实况，保留原文件」在 390dp 默认字号下末行只剩「件」
+                                "合并成实况照片，保留原文件",
                                 onOpenBrokenRepair, modifier
                             )
                         }
                     )
-                    Spacer(Modifier.height(12.dp))
+                    // 组卡内多块内容用分隔线衔接（一段一卡）：替代原卡片间 12dp 空隙
+                    AccordionDivider()
+                    // 下面两条说明在 360dp 下各留过一个孤字（「…诊断报 / 告」「…相机相 / 册」），
+                    // 压短到一行放得下；断行由 UiOrphanGuardTest 按各机型宽度守着
                     SettingsPair(singleColumn,
                         first = { modifier ->
                             SettingsToolCard(
-                                Icons.Filled.Place, "找回位置", "体检产物位置，选中修复并可导出诊断报告",
+                                Icons.Filled.Place, "找回位置", "体检并修复位置",
                                 onRepairLocationDisplay, modifier, available = !isBusy
                             )
                         },
                         second = { modifier ->
                             SettingsToolCard(
                                 Icons.AutoMirrored.Filled.ArrowForward, "移动输出到相册",
-                                "已有产物搬进相机相册", onMoveOutputsToCamera,
+                                "搬进相机相册", onMoveOutputsToCamera,
                                 modifier, available = !isBusy
                             )
                         }
@@ -426,7 +433,7 @@ internal fun SettingsScreen(
                         "转换与修复记录（$batchLogCount）", "查看最近 50 批的结果与产物",
                         onOpenBatchLog
                     )
-                    Spacer(Modifier.height(12.dp))
+                    AccordionDivider()
                     SettingsPair(singleColumn,
                         first = { modifier ->
                             SettingsToolCard(
@@ -463,9 +470,12 @@ internal fun SettingsScreen(
 }
 
 /**
- * 可折叠设置分组（手风琴）：整行玻璃条是 ≥48dp 的触控热区，点按展开 / 收起。
- * 折叠只是隐藏、组内卡片原样保留；箭头 180° 翻转 + 内容 220ms 自上而下展开，
- * 退场 160ms；开启「减少动效」时瞬时切换且不播放按压缩放。
+ * 可折叠设置分组（手风琴），v3.1.0 一段一块玻璃：组标题条与内容同住一张玻璃卡，
+ * 内嵌内容卡经 [LocalInAccordionCard] 自动去外壳，不再出现卡中卡；组内多块内容
+ * 用 GlassDivider 衔接。
+ * 整行标题条仍是 ≥48dp 触控热区，点按展开 / 收起；箭头 180° 翻转 + 内容 220ms
+ * 自上而下展开、160ms 收起；开启「减少动效」时瞬时切换且不播放按压缩放。
+ * 标题条左侧原 12dp 渐变短横线撤下：折叠状态由箭头翻转表达，横线读起来像「删除」。
  */
 @Composable
 private fun AccordionSection(
@@ -477,12 +487,11 @@ private fun AccordionSection(
 ) {
     val dark = isDarkGlass()
     val reduceMotion = LocalReduceMotion.current
-    val primary = MaterialTheme.colorScheme.primary
     val base = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
     val labelColor = if (expanded) MaterialTheme.colorScheme.onSurface
     else MaterialTheme.colorScheme.onSurfaceVariant
     val chevronColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val radius = DesignTokens.CardRadius
+    val radius = DesignTokens.SettingsCardRadius
     val shape = continuousShape(radius)
     val shadowShape = RoundedCornerShape(radius)
     val interaction = remember { MutableInteractionSource() }
@@ -497,14 +506,11 @@ private fun AccordionSection(
         Box(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = DesignTokens.InteractiveMinHeight)
-                .testTag("settings_acc_$tag")
-                .graphicsLayer { scaleX = pressScale.x.value; scaleY = pressScale.y.value }
                 .clip(shape)
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            base.copy(alpha = if (dark) 0.72f else 0.62f),
+                            base.copy(alpha = if (dark) 0.72f else 0.68f),
                             base.copy(alpha = if (dark) 0.44f else 0.34f)
                         )
                     )
@@ -513,19 +519,12 @@ private fun AccordionSection(
                     1.dp,
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = if (dark) 0.26f else 0.94f),
-                            Color.White.copy(alpha = if (dark) 0.06f else 0.30f)
+                            Color.White.copy(alpha = if (dark) 0.26f else 0.96f),
+                            Color.White.copy(alpha = if (dark) 0.06f else 0.28f)
                         )
                     ),
                     shadowShape
                 )
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onToggle
-                )
-                .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
         ) {
             // 顶高光 + 底部厚度阴影：与 SettingsCard 同一套玻璃材质
             Box(
@@ -544,72 +543,75 @@ private fun AccordionSection(
                     )
                 )
             )
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
+            Column {
+                Row(
                     Modifier
-                        .width(12.dp)
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(primary, primary.copy(alpha = 0f))
-                            )
+                        .fillMaxWidth()
+                        .heightIn(min = DesignTokens.InteractiveMinHeight)
+                        .testTag("settings_acc_$tag")
+                        .graphicsLayer { scaleX = pressScale.x.value; scaleY = pressScale.y.value }
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onToggle
                         )
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    title,
-                    style = glassSectionLabelStyle().copy(color = labelColor),
-                    modifier = Modifier.weight(1f).semantics { heading() }
-                )
-                Spacer(Modifier.width(8.dp))
-                Canvas(
-                    Modifier
-                        .size(20.dp)
-                        .graphicsLayer { rotationZ = chevronAngle }
+                        .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val stroke = 2.dp.toPx()
-                    val cx = size.width / 2
-                    val cy = size.height / 2
-                    val halfW = 5.dp.toPx()
-                    val halfH = 3.dp.toPx()
-                    drawLine(
-                        chevronColor,
-                        Offset(cx - halfW, cy - halfH),
-                        Offset(cx, cy + halfH),
-                        stroke,
-                        StrokeCap.Round
+                    Text(
+                        title,
+                        style = glassSectionLabelStyle().copy(color = labelColor),
+                        modifier = Modifier.weight(1f).semantics { heading() }
                     )
-                    drawLine(
-                        chevronColor,
-                        Offset(cx, cy + halfH),
-                        Offset(cx + halfW, cy - halfH),
-                        stroke,
-                        StrokeCap.Round
-                    )
+                    Spacer(Modifier.width(8.dp))
+                    Canvas(
+                        Modifier
+                            .size(20.dp)
+                            .graphicsLayer { rotationZ = chevronAngle }
+                    ) {
+                        val stroke = 2.dp.toPx()
+                        val cx = size.width / 2
+                        val cy = size.height / 2
+                        val halfW = 5.dp.toPx()
+                        val halfH = 3.dp.toPx()
+                        drawLine(
+                            chevronColor,
+                            Offset(cx - halfW, cy - halfH),
+                            Offset(cx, cy + halfH),
+                            stroke,
+                            StrokeCap.Round
+                        )
+                        drawLine(
+                            chevronColor,
+                            Offset(cx, cy + halfH),
+                            Offset(cx + halfW, cy - halfH),
+                            stroke,
+                            StrokeCap.Round
+                        )
+                    }
+                }
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = if (reduceMotion) EnterTransition.None
+                    else expandVertically(
+                        animationSpec = tween(220, easing = EaseOutStrong),
+                        expandFrom = Alignment.Top
+                    ) + fadeIn(tween(160, easing = EaseOutStrong)),
+                    exit = if (reduceMotion) ExitTransition.None
+                    else shrinkVertically(
+                        animationSpec = tween(160, easing = EaseOutStrong),
+                        shrinkTowards = Alignment.Top
+                    ) + fadeOut(tween(100))
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        CompositionLocalProvider(LocalInAccordionCard provides true) {
+                            content()
+                        }
+                    }
                 }
             }
-        }
-        AnimatedVisibility(
-            visible = expanded,
-            enter = if (reduceMotion) EnterTransition.None
-            else expandVertically(
-                animationSpec = tween(220, easing = EaseOutStrong),
-                expandFrom = Alignment.Top
-            ) + fadeIn(tween(160, easing = EaseOutStrong)),
-            exit = if (reduceMotion) ExitTransition.None
-            else shrinkVertically(
-                animationSpec = tween(160, easing = EaseOutStrong),
-                shrinkTowards = Alignment.Top
-            ) + fadeOut(tween(100))
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(top = DesignTokens.SectionBottom),
-                content = content
-            )
         }
     }
 }
@@ -618,6 +620,13 @@ private fun AccordionSection(
 private fun SettingsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     // 设置页统一材质：连续曲率 + 细边 + 顶部高光 + 底部厚度阴影。
     // 内容卡不再叠外投影，避免玻璃面变成“塑料板”；强材质只留给浮动 Dock。
+    // 一段一卡（v3.1.0）：AccordionSection 的组卡已经提供玻璃材质，内嵌内容只留行排版
+    if (LocalInAccordionCard.current) {
+        Box(modifier) {
+            Column(Modifier.padding(DesignTokens.CardContentPadding), content = content)
+        }
+        return
+    }
     val dark = isDarkGlass()
     val radius = DesignTokens.SettingsCardRadius
     val shape = continuousShape(radius)
@@ -732,37 +741,61 @@ private fun SettingsToolCard(
     }
 }
 
+/**
+ * 标准开关行（v3.1.0 磁贴改行）：文字左、开关右，与组标题条同一条阅读轴；
+ * 整行 toggleable 点一次切换（Switch 只作显示），≥62dp 触控高度，按压缩放反馈保留。
+ *
+ * 行内不带图标磁贴：例图定稿就是「文字左、开关右」，磁贴的彩色会跟组标题抢注意力，
+ * 还会把行文字推离标题的阅读轴。
+ * 内边距挂在 toggleable **之内**（与组标题条同一做法）：触控区贯通整张组卡宽，墨迹缩进。
+ * [inset] 只在调用方已经给过内容内边距时（去壳的 [SettingsCard] 内）传 0。
+ */
 @Composable
-private fun SettingsToggleCard(
-    icon: ImageVector,
+private fun SettingsToggleRow(
     title: String,
     description: String,
     checked: Boolean,
     enabled: Boolean,
     onToggle: (Boolean) -> Unit,
-    modifier: Modifier
+    modifier: Modifier = Modifier,
+    inset: Dp = DesignTokens.CardContentPadding
 ) {
-    val primary = MaterialTheme.colorScheme.primary
     val interaction = remember { MutableInteractionSource() }
     val pressScale by rememberPressWobble(interaction)
-    SettingsCard(modifier
-        .graphicsLayer { scaleX = pressScale.x.value; scaleY = pressScale.y.value }
-        .clip(continuousShape(28.dp))
-        .toggleable(value = checked, enabled = enabled, role = Role.Switch,
-            interactionSource = interaction, indication = null,
-            onValueChange = onToggle)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            SettingsGlyph(icon, if (enabled) primary else MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 62.dp)
+            .graphicsLayer { scaleX = pressScale.x.value; scaleY = pressScale.y.value }
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch,
+                interactionSource = interaction, indication = null,
+                onValueChange = onToggle)
+            .padding(horizontal = inset),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = settingsCardTitleStyle(),
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(2.dp))
+            Text(description, style = settingsDescriptionStyle(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(8.dp))
+        // 标签挂在外层 Box 上：GlassSwitch 自身 clearAndSetSemantics，同一节点上的
+        // 其它语义会被它整个替换掉，标签放它身上量不到
+        Box(Modifier.testTag("settings_toggle_switch")) {
             GlassSwitch(checked = checked, enabled = enabled)
         }
-        Spacer(Modifier.height(12.dp))
-        Text(title, style = settingsCardTitleStyle(),
-            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(4.dp))
-        Text(description, style = settingsDescriptionStyle(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+/**
+ * 组卡内两块内容之间的发丝线：两端随内容缩进。贯到玻璃卡边缘的整线读起来
+ * 像把卡切断；缩进后只表示「同一组里的下一行」。
+ */
+@Composable
+private fun AccordionDivider() {
+    GlassDivider(startInset = DesignTokens.CardContentPadding, endInset = DesignTokens.CardContentPadding)
 }
 
 @Composable
@@ -802,8 +835,16 @@ private fun SettingsChevron(color: Color) {
     }
 }
 
-private fun settingsCardTitleStyle() = TextStyle(fontSize = 15.sp, lineHeight = 20.sp,
-    fontWeight = FontWeight.SemiBold)
+/**
+ * 设置页的卡片 / 行标题。lineBreak 取 Heading：标题一旦放不下一行，两行长度会被匀开
+ * （「移动输出 / 到相册」），而不是把第一行填满再甩一个字下去（「移动输出到相 / 册」，
+ * 360dp 加大字号下的真实断法）。标题不能用 unbreakable() 粘——测试都按全文找标签。
+ */
+private fun settingsCardTitleStyle() = TextStyle(
+    fontSize = 15.sp, lineHeight = 20.sp,
+    fontWeight = FontWeight.SemiBold,
+    lineBreak = LineBreak.Heading
+)
 
 private fun settingsDescriptionStyle() = TextStyle(
     fontSize = DesignTokens.Body, lineHeight = 19.sp

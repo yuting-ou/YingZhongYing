@@ -2,6 +2,7 @@ package com.vliveconvert.app
 
 import android.Manifest
 import androidx.compose.runtime.MutableState
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -206,6 +207,11 @@ class ToolReachabilityTest {
         compose.waitForIdle()
         assertEquals("转换中点这一行必须给出拒绝原因，而不是把点击吞掉",
             "转换进行中，等本轮完成后再移动输出文件", ConvertCenter.statusText)
+        // 说了还得让人看见：这句要真的出现在设置页的反馈行上，而不是只写进状态变量——
+        // v3.1.0 把设置页摘要压成一行时曾把反馈行连带撤掉，页面里的动作集体哑火，
+        // 而这条用例因为只看变量照样是绿的
+        compose.onNodeWithTag("settings_status_line")
+            .assertTextContains("转换进行中，等本轮完成后再移动输出文件")
         ConvertCenter.isConverting = false
     }
 
