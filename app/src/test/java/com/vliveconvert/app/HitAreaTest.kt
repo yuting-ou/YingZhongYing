@@ -83,10 +83,10 @@ class HitAreaTest {
     }
 
     @Test
-    fun mainRowThumbnail_is48dp() {
+    fun mainRowThumbnail_is56dp() {
         val src = readSource("com/vliveconvert/app/ui/MainScreen.kt")
         assertTrue(
-            "主界面列表行缩略图热区应为 48dp",
-            src.contains("Modifier.size(48.dp).testTag(\"rowThumbnail\")"))
+            "主界面列表行缩略图热区应为 56dp（v3.1.0 照片为主）",
+            src.contains("Modifier.size(56.dp).testTag(\"rowThumbnail\")"))
     }
 }

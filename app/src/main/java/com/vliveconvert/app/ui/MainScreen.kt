@@ -1,10 +1,15 @@
 package com.vliveconvert.app.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Spring
@@ -201,6 +206,8 @@ fun MainScreen(
     var showSlideConfirm by remember { mutableStateOf(false) }
     // 底栏透镜引导：全应用最独特的手势，不按住永远发现不了；看过一次就不再打扰
     var lensHintShown by remember { mutableStateOf(prefs.getBoolean("dock_lens_hint", false)) }
+    // 提示卡的「展开 / 收起」：把被折叠的提醒原地放出来（不必存盘——转个屏收回并无损失）
+    var noticesExpanded by remember { mutableStateOf(false) }
 
     // 滚动降成本（opt-in，默认关）：滚动期间临时降低玻璃采样，停手即恢复，观感不丢。
     // 滚动状态在 GlassScrollPauseScope 内读取——MainScreen 不随滚动起停重组
@@ -228,156 +235,118 @@ fun MainScreen(
             // 顶栏不再放「+ / 设置」：选择与设置统一走底栏 Dock，避免两个入口
         }
 
-        // ── 提示卡片：把多类提示收进同一张卡片，用分隔线分组 ──
+        // ── 提示卡片：业务提醒 + 引导 + 状态摘要，全部收进同一张卡（v3.1.0 消息面合一）──
         // 语义色只落在「圆点 + 动作文字」上、底色统一为中性容器色：
-        // 这样三条同现时是「一组提示」，而不是三条不同颜色的色带横贯屏幕
-        val notices = buildList {
+        // 这样多条同现时是「一组提示」，而不是三条不同颜色的色带横贯屏幕。
+        // 动作预算：primary 只给阻塞级下一步（开始转换/去授权），其余动作中性色。
+        // 文案句尾的词粘成整体（unbreakable）：提示行窄，大字号下会换行，不粘则末行只剩「息」
+        val businessNotices = buildList {
             if (recoveredQueueCount > 0 && !isConverting) add(
-                Notice("上次转换被中断，$recoveredQueueCount 张待转换可继续",
+                Notice("上次转换被中断，$recoveredQueueCount 张待转换可" + unbreakable("继续"),
                     "开始转换", MaterialTheme.colorScheme.primary,
-                    Icons.Filled.PlayArrow, onStartConvert))
+                    Icons.Filled.PlayArrow, onStartConvert,
+                    MaterialTheme.colorScheme.primary))
             if (locationMissing) add(
-                Notice("未授予「位置」权限，转换会丢失 GPS 地点信息",
-                    "去授权", statusColors.warning, Icons.Filled.LocationOn, onGrantLocation))
-            if (!lensHintShown && !isConverting) add(
-                Notice("按住底栏试试液态透镜——拖动它选择操作",
-                    // 「明白」而非「知道了」：后者与状态详情弹窗的确认按钮撞名，读屏/测试都会歧义
-                    "明白", MaterialTheme.colorScheme.primary,
-                    Icons.Filled.Info, {
-                        lensHintShown = true
-                        prefs.edit().putBoolean("dock_lens_hint", true).apply()
-                    }))
+                Notice("未授予「位置」权限，转换会丢失 GPS 地点" + unbreakable("信息"),
+                    "去授权", statusColors.warning, Icons.Filled.LocationOn, onGrantLocation,
+                    MaterialTheme.colorScheme.primary))
             if (reconvertCount > 0 && !isConverting) add(
                 // 文案压到一行：动作「重新转换」已经说明了后续，不必再写「授权后可找回」
-                Notice("$reconvertCount 张照片缺位置信息",
+                Notice("$reconvertCount 张照片缺位置" + unbreakable("信息"),
                     "重新转换", MaterialTheme.colorScheme.tertiary,
-                    Icons.Filled.Refresh, onReconvertLostGps))
+                    Icons.Filled.Refresh, onReconvertLostGps,
+                    MaterialTheme.colorScheme.onSurfaceVariant))
             if (pendingRestoreCount > 0 && !isConverting) add(
                 // 同上：保留「30 天内」这个期限，行内一行放得下
-                Notice("$pendingRestoreCount 项原图 30 天内可恢复",
+                Notice("$pendingRestoreCount 项原图 30 天内可" + unbreakable("恢复"),
                     "恢复", MaterialTheme.colorScheme.primary,
-                    Icons.Filled.Delete, onRestoreOriginals))
+                    Icons.Filled.Delete, onRestoreOriginals,
+                    MaterialTheme.colorScheme.onSurfaceVariant))
         }
-        val visibleNotices = notices.take(2)
-        val hiddenNoticeCount = notices.size - visibleNotices.size
-        if (visibleNotices.isNotEmpty()) {
+        // 透镜提示钉住：没看过就必占一个可见位（排在业务提醒之后），
+        // 不能被「还有 N 项」吞掉——v3.0.0 引导的价值就在「必现一次」；
+        // 也不做 take(1)：权限提醒在场时引导照样可见，反之亦然
+        val lensNotice = if (!lensHintShown && !isConverting) Notice(
+            "按住底栏试试液态透镜——拖动它选择操作",
+            // 「明白」而非「知道了」：后者与状态详情弹窗的确认按钮撞名，读屏/测试都会歧义
+            "明白", MaterialTheme.colorScheme.primary,
+            Icons.Filled.Info, {
+                lensHintShown = true
+                prefs.edit().putBoolean("dock_lens_hint", true).apply()
+            },
+            MaterialTheme.colorScheme.onSurfaceVariant)
+        else null
+        // 可见位只有两个：有引导时 = 首条业务提醒 + 引导；看完引导后 = 前两条业务提醒
+        val visibleLimit = if (lensNotice != null) 1 else 2
+        // 钉住的几条始终可见；其余的只活在下面的展开区里——两处不能重叠，
+        // 否则展开后同一条提醒会出现两遍
+        val pinnedBusiness = businessNotices.take(visibleLimit)
+        val extraBusiness = businessNotices.drop(visibleLimit)
+        val hasNoticeCard = pinnedBusiness.isNotEmpty() || lensNotice != null || statusText.isNotEmpty()
+        if (hasNoticeCard) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = DesignTokens.ScreenHMargin, vertical = 6.dp),
                 radius = DesignTokens.CardRadius
             ) {
-                visibleNotices.forEachIndexed { index, notice ->
-                    if (index > 0) GlassDivider(startInset = 58.dp)
-                    Row(
-                        // 固定 54dp 在 1.5× 字号下会把两行提示裁成一行，改为最小高度随字号长
-                        Modifier.fillMaxWidth().heightIn(min = 54.dp)
-                            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        GlassIconTile(34.dp, notice.accent) {
-                            Icon(notice.icon, null, tint = notice.accent,
-                                modifier = Modifier.size(18.dp)
-                                    .opticalCenter(notice.icon, 18.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            notice.text,
-                            style = TextStyle(fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        InlineTextButton(
-                            text = notice.action,
-                            contentColor = MaterialTheme.colorScheme.primary,
-                            onClick = notice.onClick,
-                            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        )
-                    }
+                val rows = ArrayList<CardRow>()
+                pinnedBusiness.forEach { notice ->
+                    rows.add(CardRow(dividerBefore = rows.isNotEmpty()) { NoticeRow(notice) })
                 }
-                if (hiddenNoticeCount > 0) {
-                    GlassDivider(startInset = 58.dp)
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .padding(start = 12.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        GlassIconTile(34.dp, MaterialTheme.colorScheme.onSurfaceVariant) {
-                            Icon(Icons.Filled.Info, null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp))
+                lensNotice?.let { notice ->
+                    rows.add(CardRow(dividerBefore = rows.isNotEmpty()) { NoticeRow(notice) })
+                }
+                if (extraBusiness.isNotEmpty()) {
+                    // 被折叠的提醒原地展开，不弹窗：「状态详情」弹窗只有一行状态文字，
+                    // 「恢复原图」「重新转换」这些只在此处有入口的动作在里面根本摸不到
+                    // （test2 的「查看」就点进了这个死胡同，而折叠顺序让有时限的
+                    // 「恢复原图」最先被折进去）。曲线与设置页手风琴同一条，减少动效时直切。
+                    rows.add(CardRow(dividerBefore = false) {
+                        val reduceMotion = LocalReduceMotion.current
+                        AnimatedVisibility(
+                            visible = noticesExpanded,
+                            enter = if (reduceMotion) EnterTransition.None
+                            else expandVertically(
+                                tween(MotionTokens.SlowMs, easing = EaseOutStrong),
+                                expandFrom = Alignment.Top
+                            ) + fadeIn(tween(MotionTokens.BaseMs, easing = EaseOutStrong)),
+                            exit = if (reduceMotion) ExitTransition.None
+                            else shrinkVertically(
+                                tween(MotionTokens.BaseMs, easing = EaseOutStrong),
+                                shrinkTowards = Alignment.Top
+                            ) + fadeOut(tween(MotionTokens.FastMs))
+                        ) {
+                            // 分隔线画在展开区内部：收起后不留一条悬空的线
+                            Column {
+                                extraBusiness.forEach { notice ->
+                                    GlassDivider(startInset = 58.dp, modifier = Modifier.testTag("cardDivider"))
+                                    NoticeRow(notice)
+                                }
+                            }
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            "还有 $hiddenNoticeCount 项提醒",
-                            style = TextStyle(fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface),
-                            modifier = Modifier.weight(1f)
-                        )
-                        InlineTextButton(
-                            text = "查看",
-                            contentColor = MaterialTheme.colorScheme.primary,
-                            onClick = onShowStatusDetail,
-                            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        )
+                    })
+                    rows.add(CardRow(dividerBefore = true) {
+                        NoticeOverflowRow(
+                            if (noticesExpanded) "已展开全部提醒" else "还有 ${extraBusiness.size} 项提醒",
+                            if (noticesExpanded) "收起" else "展开"
+                        ) { noticesExpanded = !noticesExpanded }
+                    })
+                }
+                if (statusText.isNotEmpty()) {
+                    // 卡里只有状态摘要这一行时（引导已看过、无业务提醒——转换完成后的常态）
+                    // 不能在卡顶画一条上面什么都没有的分隔线
+                    rows.add(CardRow(dividerBefore = rows.isNotEmpty()) {
+                        SummaryStatusRow(statusText, onShowStatusDetail)
+                    })
+                }
+                rows.forEach { row ->
+                    if (row.dividerBefore) {
+                        GlassDivider(startInset = 58.dp, modifier = Modifier.testTag("cardDivider"))
                     }
+                    row.content()
                 }
             }
         }
-
-        // ── 状态摘要（长文案折叠，点击看详情） ──
-        // 文案更新（如一次转换结束的「转换完成：…」）时柔和淡入上移，而非硬切
         val reduceMotion = LocalReduceMotion.current
-        AnimatedContent(
-            targetState = statusText,
-            transitionSpec = {
-                if (reduceMotion) {
-                    fadeIn(snap()) togetherWith fadeOut(snap())
-                } else {
-                    (fadeIn(tween(200, easing = EaseOutStrong)) +
-                        slideInVertically(tween(200, easing = EaseOutStrong)) { it / 3 })
-                        .togetherWith(fadeOut(tween(130)))
-                }
-            },
-            label = "statusSummary"
-        ) { text ->
-            if (text.isNotEmpty()) {
-                val statusInteraction = remember { MutableInteractionSource() }
-                val statusPressed by statusInteraction.collectIsPressedAsState()
-                // 整行无涟漪：按下让文字整行轻微变淡，松手即复原（90ms 内完成）
-                val statusAlpha by animateFloatAsState(
-                    targetValue = if (statusPressed) 0.55f else 1f,
-                    animationSpec = tween(90),
-                    label = "statusRowPress"
-                )
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer { alpha = statusAlpha }
-                        // 整行可点：最小尺寸与 clickable 同链，保证命中区高度 ≥48dp
-                        .minimumInteractiveComponentSize()
-                        .clickableNoRipple(onShowStatusDetail, statusInteraction)
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        // 两行：输出目录等信息一行放不下时换行，不要把「（输出目录：DCIM/…」
-                        // 截成半句——那比多一行更让人以为应用出问题
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        "详情 ›",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-        }
 
         // ── 列表头 ──
         if (items.isNotEmpty()) {
@@ -390,8 +359,8 @@ fun MainScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    if (isConverting) "转换中 · 共 ${items.size} 张"
-                    else "已选 ${items.size} 张",
+                    // 「转换中 ·」前缀去重（v3.1.0）：转换状态由胶囊表达，列表头只报数量
+                    "已选 ${items.size} 张",
                     style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface)
                 )
@@ -415,7 +384,7 @@ fun MainScreen(
                     Spacer(Modifier.width(12.dp))
                     InlineTextButton(
                         text = "清空",
-                        contentColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         // 破坏性动作走滑动确认（liquid-glass 词汇）：误触滑一半就回弹，
                         // 滑满或一记轻甩才真的清空
                         onClick = { showSlideConfirm = true },
@@ -597,6 +566,10 @@ fun MainScreen(
                 progress = progress,
                 totalCount = items.size,
                 finishedCount = items.count { it.done || it.failed },
+                // 胶囊提示的是「转换后会去哪」：开了「移到相机相册」产物最终落在 DCIM/Camera，
+                // 与设置页摘要、转换前自检同一口径（默认配置就是开着这个开关，
+                // 直接报自定义输出目录会把用户引到没有产物的目录里找）
+                outputRelPath = if (moveToCamera) "DCIM/Camera" else outputRelPath,
                 onSummaryTopChanged = { summaryTopPx = it },
                 onPick = onAddMore,
                 onStart = onStartConvert,
@@ -644,6 +617,7 @@ private fun ConversionDockContent(
     progress: Float,
     totalCount: Int,
     finishedCount: Int,
+    outputRelPath: String,
     onSummaryTopChanged: (Float) -> Unit,
     onPick: () -> Unit,
     onStart: () -> Unit,
@@ -664,9 +638,11 @@ private fun ConversionDockContent(
     ) {
         DockSummary(
             isConverting = isConverting,
+            finishedBeat = finishedBeat,
             progress = animatedProgress,
             totalCount = totalCount,
             finishedCount = finishedCount,
+            outputRelPath = outputRelPath,
             onOpenDetails = onOpenDetails
         )
     }
@@ -759,15 +735,20 @@ private fun StatusCapsule(
 @Composable
 private fun DockSummary(
     isConverting: Boolean,
+    finishedBeat: Boolean,
     progress: Float,
     totalCount: Int,
     finishedCount: Int,
+    outputRelPath: String,
     onOpenDetails: () -> Unit
 ) {
-    val headline = if (isConverting || finishedCount > 0) {
-        "已处理 $finishedCount/$totalCount 张"
-    } else {
+    // 空闲（未转换、无完成项、也不在完成节拍）走 A2 精简形态：圆点 + 数量 + 输出目录提示；
+    // 进度环/细进度条/百分比只属于转换中、完成态与完成节拍——节拍里退场会「跳一下」
+    val idle = !isConverting && !finishedBeat && finishedCount == 0
+    val headline = if (idle) {
         "已选 $totalCount 张"
+    } else {
+        "已处理 $finishedCount/$totalCount 张"
     }
     val summaryProgress = progress.coerceIn(0f, 1f)
     val percent = "${(summaryProgress * 100).toInt()}%"
@@ -802,10 +783,21 @@ private fun DockSummary(
             Modifier.fillMaxWidth().heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SummaryProgressRing(
-                progress = summaryProgress,
-                modifier = Modifier.size(28.dp).testTag("dockSummaryRing")
-            )
+            if (idle) {
+                // 空闲态身份点：进度环撤下，28dp 槽位不变避免两态切换时文字跳动
+                Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(8.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                }
+            } else {
+                SummaryProgressRing(
+                    progress = summaryProgress,
+                    modifier = Modifier.size(28.dp).testTag("dockSummaryRing")
+                )
+            }
             Spacer(Modifier.width(10.dp))
             Text(
                 headline,
@@ -816,28 +808,43 @@ private fun DockSummary(
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                modifier = if (idle) Modifier.weight(1f, fill = false) else Modifier.weight(1f)
             )
-            Spacer(Modifier.width(8.dp))
-            SummaryProgressBar(
-                progress = summaryProgress,
-                modifier = Modifier
-                    .width(progressWidth)
-                    .height(4.dp)
-                    .testTag("dockSummaryProgress")
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                percent,
-                style = TextStyle(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFeatureSettings = "tnum",
-                    color = MaterialTheme.colorScheme.primary
-                ),
-                maxLines = 1,
-                modifier = Modifier.testTag("dockSummaryPercent")
-            )
+            if (idle) {
+                // A2：空闲时副信息位让给「转换后会去哪」，替代原状态行里的输出目录
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "→ $outputRelPath",
+                    style = TextStyle(
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).testTag("dockSummaryOutput")
+                )
+            } else {
+                Spacer(Modifier.width(8.dp))
+                SummaryProgressBar(
+                    progress = summaryProgress,
+                    modifier = Modifier
+                        .width(progressWidth)
+                        .height(4.dp)
+                        .testTag("dockSummaryProgress")
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    percent,
+                    style = TextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    maxLines = 1,
+                    modifier = Modifier.testTag("dockSummaryPercent")
+                )
+            }
             Spacer(Modifier.width(6.dp))
             DisclosureChevron(Modifier.testTag("dockSummaryChevron"))
         }
@@ -909,7 +916,7 @@ private fun SummaryProgressBar(
  */
 @Composable
 private fun DisclosureChevron(modifier: Modifier = Modifier) {
-    val color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+    val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
     Canvas(modifier.size(width = 6.dp, height = 11.dp)) {
         val stroke = 1.6.dp.toPx()
         val inset = stroke * 0.7f
@@ -1260,7 +1267,7 @@ private fun ConvertItemRow(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                Box(Modifier.size(48.dp).testTag("rowThumbnail")) {
+                Box(Modifier.size(56.dp).testTag("rowThumbnail")) {
                     // 转换中：缩略图外圈一道不确定弧
                     if (busy) {
                         BusyProgressArc(
@@ -1270,7 +1277,7 @@ private fun ConvertItemRow(
                     }
                     Box(
                         Modifier
-                            .size(48.dp)
+                            .size(56.dp)
                             .clip(continuousShape(12.dp))
                             .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f))
                             // 用 pointerInput + onClick 语义而不是 clickable：
@@ -1329,15 +1336,14 @@ private fun ConvertItemRow(
                         modifier = Modifier.testTag("rowFilename")
                     )
                     Spacer(Modifier.height(4.dp))
+                    // 位置芯片只在非转换态出现（busy 时整枚撤下，「处理中」语义由状态芯片与进度条承担）
                     val locationLabel = when {
                         lostGps -> "待恢复位置"
-                        busy -> "处理中"
                         ci.done -> "位置正常"
                         else -> "位置待检查"
                     }
                     val locationColor = when {
                         lostGps -> MaterialTheme.colorScheme.tertiary
-                        busy -> MaterialTheme.colorScheme.primary
                         ci.done -> statusColors.success
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
@@ -1346,21 +1352,20 @@ private fun ConvertItemRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        // 状态单点表达（v3.1.0）：芯片只放短词，完整状态说明保留在下方说明行；
+                        // JPG 格式芯片恒显零信息，撤下；位置芯片在转换中没有意义（处理中）也不显
                         MetadataChip(
-                            label = if (ci.failed) "失败" else statusLine,
+                            label = shortStatus(ci, statusLine),
                             color = statusColor,
                             modifier = Modifier.testTag("rowStatusChip")
                         )
-                        MetadataChip(
-                            label = "JPG",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("rowFormatChip")
-                        )
-                        MetadataChip(
-                            label = locationLabel,
-                            color = locationColor,
-                            modifier = Modifier.testTag("rowLocationChip")
-                        )
+                        if (!busy) {
+                            MetadataChip(
+                                label = locationLabel,
+                                color = locationColor,
+                                modifier = Modifier.testTag("rowLocationChip")
+                            )
+                        }
                     }
                     if (ci.failed || statusLine.length > 12) {
                         Spacer(Modifier.height(4.dp))
@@ -1677,14 +1682,145 @@ private fun compactStatus(status: String): String =
     if (EXPORT_ONLY_STATUS.matches(status)) "完成" else status
 
 /**
+ * 行内状态芯片只放短词（v3.1.0 状态单点表达）：完整状态（「完成：已以原名移入相机相册」）
+ * 保留在芯片下方的说明行里——芯片一行扫过，说明行按需细读，同一信息不再出现两遍全形态。
+ */
+private fun shortStatus(ci: ConvertItem, statusLine: String): String = when {
+    ci.failed -> "失败"
+    ci.done && !isBusyStatus(ci.status) -> "完成"
+    else -> statusLine
+}
+
+/**
  * 主界面顶部的一条提示。
  * 卡片底色统一为中性容器色，语义只落在 [accent]（圆点与动作文字）上——
  * 多条同时出现时才是一组提示，而不是一片彩色色带。
+ * [actionColor] 是动作分级（v3.1.0 动作预算）：primary 只留给阻塞级的「下一步」，
+ * 提示类的恢复/引导动作一律中性色，避免一屏七八个蓝点互相打架。
  */
 private class Notice(
     val text: String,
     val action: String,
     val accent: Color,
     val icon: ImageVector,
-    val onClick: () -> Unit
+    val onClick: () -> Unit,
+    val actionColor: Color
 )
+
+/** 提示卡里的一条提示行（图标 + 文案 + 动作）。固定 54dp 在 1.5× 字号下会把两行提示裁成一行，最小高度随字号长。 */
+@Composable
+private fun NoticeRow(notice: Notice) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 54.dp)
+            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        GlassIconTile(34.dp, notice.accent) {
+            Icon(notice.icon, null, tint = notice.accent,
+                modifier = Modifier.size(18.dp)
+                    .opticalCenter(notice.icon, 18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            notice.text,
+            style = TextStyle(fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(6.dp))
+        InlineTextButton(
+            text = notice.action,
+            contentColor = notice.actionColor,
+            onClick = notice.onClick,
+            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        )
+    }
+}
+
+/** 提示卡里的一行；[dividerBefore] 由这一行自己声明——展开区收起后不该留下一条悬空的分隔线。 */
+private class CardRow(val dividerBefore: Boolean, val content: @Composable () -> Unit)
+
+/**
+ * 「还有 N 项提醒 · 展开」行 / 展开后的「已展开全部提醒 · 收起」行。
+ * 动作是中性的展开/收起，不冒充「详情」：卡底状态行才通向状态详情弹窗。
+ */
+@Composable
+private fun NoticeOverflowRow(text: String, action: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        GlassIconTile(34.dp, MaterialTheme.colorScheme.onSurfaceVariant) {
+            Icon(Icons.Filled.Info, null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text,
+            style = TextStyle(fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface),
+            modifier = Modifier.weight(1f)
+        )
+        InlineTextButton(
+            text = action,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            onClick = onClick,
+            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        )
+    }
+}
+
+/** 卡底状态摘要行：原独立 statusText 行并入提示卡，文案更新仍柔和淡入上移；减少动效瞬时切换。 */
+@Composable
+private fun SummaryStatusRow(statusText: String, onShowStatusDetail: () -> Unit) {
+    val reduceMotion = LocalReduceMotion.current
+    AnimatedContent(
+        targetState = statusText,
+        transitionSpec = {
+            if (reduceMotion) {
+                fadeIn(snap()) togetherWith fadeOut(snap())
+            } else {
+                (fadeIn(tween(200, easing = EaseOutStrong)) +
+                    slideInVertically(tween(200, easing = EaseOutStrong)) { it / 3 })
+                    .togetherWith(fadeOut(tween(130)))
+            }
+        },
+        label = "statusSummary"
+    ) { text ->
+        if (text.isNotEmpty()) {
+            val statusInteraction = remember { MutableInteractionSource() }
+            val statusPressed by statusInteraction.collectIsPressedAsState()
+            // 整行无涟漪：按下让文字整行轻微变淡，松手即复原（90ms 内完成）
+            val statusAlpha by animateFloatAsState(
+                targetValue = if (statusPressed) 0.55f else 1f,
+                animationSpec = tween(90),
+                label = "statusRowPress"
+            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = statusAlpha }
+                    // 整行可点：最小尺寸与 clickable 同链，保证命中区高度 ≥48dp
+                    .minimumInteractiveComponentSize()
+                    .clickableNoRipple(onShowStatusDetail, statusInteraction)
+                    .padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // 两行：输出目录等信息一行放不下时换行，不要把「（输出目录：DCIM/…」
+                    // 截成半句——那比多一行更让人以为应用出问题
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(6.dp))
+                DisclosureChevron(Modifier.testTag("cardStatusChevron"))
+            }
+        }
+    }
+}

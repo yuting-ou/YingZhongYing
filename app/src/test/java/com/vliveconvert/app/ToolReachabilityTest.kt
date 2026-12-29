@@ -4,6 +4,7 @@ import android.Manifest
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -265,9 +266,10 @@ class ToolReachabilityTest {
         activity.runOnUiThread { ConvertCenter.statusText = "已添加 1 张，共 1 张待转换" }
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
-        compose.onNodeWithText("详情 ›").performClick()
+        // v3.1.0 消息面合一：原「详情 ›」独立行并进提示卡，入口统一为底部胶囊
+        compose.onNodeWithTag("dockSummaryDetails").performClick()
         compose.waitForIdle()
-        assertTrue("点「详情 ›」必须展开状态详情", flag("showStatusDetail"))
+        assertTrue("点胶囊必须展开状态详情", flag("showStatusDetail"))
         // 玻璃弹窗改为应用内浮层（不再是独立 window），语义树必须能直接读到
         compose.onNodeWithText("状态详情").assertExists()
 
@@ -276,7 +278,7 @@ class ToolReachabilityTest {
         assertFalse("「知道了」必须关闭弹窗", flag("showStatusDetail"))
 
         // 返回键也必须只关弹窗、不退出页面
-        compose.onNodeWithText("详情 ›").performClick()
+        compose.onNodeWithTag("dockSummaryDetails").performClick()
         compose.waitForIdle()
         compose.activity.onBackPressedDispatcher.onBackPressed()
         compose.waitForIdle()

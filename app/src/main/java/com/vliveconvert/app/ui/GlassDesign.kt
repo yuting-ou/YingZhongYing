@@ -950,9 +950,9 @@ fun Modifier.fadeOutTail(rampPx: Float, solidFromBottomPx: Float): Modifier = th
 
 /** 发丝分隔线（玻璃上不能用实色线，会显脏） */
 @Composable
-fun GlassDivider(startInset: Dp = 0.dp, endInset: Dp = 0.dp) {
+fun GlassDivider(startInset: Dp = 0.dp, endInset: Dp = 0.dp, modifier: Modifier = Modifier) {
     val dark = isDarkGlass()
-    Row(Modifier.fillMaxWidth().padding(start = startInset, end = endInset)) {
+    Row(modifier.fillMaxWidth().padding(start = startInset, end = endInset)) {
         Box(Modifier.weight(1f).height(0.7.dp).background(Brush.horizontalGradient(
             listOf(Color.Transparent,
                 Color.White.copy(alpha = if (dark) 0.14f else 0.75f),
