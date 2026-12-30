@@ -235,7 +235,7 @@ internal fun LocationRecoveryScreen(
             scanError = null
             // 事件在主线程收集：状态写全部落在主线程（此前进度回写来自多个 IO 线程）。
             // 显式钉 Main.immediate：组合作用域的上下文在测试环境里是 unconfined 调度器，
-            // 不钉的话恢复会跑在探针的 IO 线程上，主线程帧推进看不到这次失效
+            // 不钉的话恢复会跑在探针的 IO 线程上——线程纪律不该依赖组合上下文
             scanJob = scope.launch(Dispatchers.Main.immediate) {
                 try {
                     (scanEvents?.invoke() ?: LocationDisplayRepair.scanFlow(context))
