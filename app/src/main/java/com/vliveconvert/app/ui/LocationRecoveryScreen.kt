@@ -100,9 +100,10 @@ import com.vliveconvert.app.service.LocationRepairService
 import com.vliveconvert.app.ui.theme.DesignTokens
 import com.vliveconvert.app.ui.theme.statusColors
 import dev.chrisbanes.haze.HazeState
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.lerp
 import com.vliveconvert.app.ui.motion.MotionTokens
 
@@ -120,13 +121,62 @@ import com.vliveconvert.app.ui.motion.MotionTokens
  */
 private enum class LocationContentState { Loading, Error, Empty, Content }
 
+/**
+ * 应用一批增量结果（纯函数，状态转移可单测）：
+ * - 口径升级（[LocationDisplayRepair.ScanEvent.Batch.reclassified] 非空）→ 整表替换；
+ * - 否则按终态同一顺序归并（[LocationDisplayRepair.mergeRows]），不重排全表。
+ *
+ * 扫描中的部分结果与终态共用同一个 [LocationDisplayRepair.ScanOutcome] 结构：
+ * 归并出的列表始终等于终态顺序，扫完不会出现一次整体重排。
+ */
+internal fun applyScanBatch(
+    current: LocationDisplayRepair.ScanOutcome?,
+    event: LocationDisplayRepair.ScanEvent.Batch
+): LocationDisplayRepair.ScanOutcome {
+    val base = current?.rows ?: emptyList()
+    val rows = when {
+        event.reclassified != null -> event.reclassified
+        event.added.isEmpty() -> base
+        else -> LocationDisplayRepair.mergeRows(base, event.added)
+    }
+    return LocationDisplayRepair.ScanOutcome(event.calibration, event.calibDetail, rows)
+}
+
+/**
+ * 应用一批增量后的选区（纯函数）：
+ * - 新发现的「需修复」自动入列——与扫完一次性勾选同一口径；
+ * - 口径升级后不再可选的行（已正常 / 无位置 / 读取失败）移出选区；
+ * - 用户手动取消过的行保持取消（只增不改）。
+ */
+internal fun applyBatchToSelection(
+    selected: Set<String>,
+    previous: List<LocationDisplayRepair.HealthRow>,
+    event: LocationDisplayRepair.ScanEvent.Batch
+): Set<String> {
+    val repair = LocationHealth.Classification.REPAIR_NEEDED
+    val unknown = LocationHealth.Classification.UNKNOWN
+    val reclassified = event.reclassified
+        ?: return selected + event.added.filter { it.classification == repair }
+            .map { it.uri.toString() }
+    val selectableKeys = reclassified
+        .filter { it.classification == repair || it.classification == unknown }
+        .mapTo(HashSet()) { it.uri.toString() }
+    val wasRepair = previous.filter { it.classification == repair }
+        .mapTo(HashSet()) { it.uri.toString() }
+    val nowRepair = reclassified.filter { it.classification == repair }
+        .mapTo(HashSet()) { it.uri.toString() }
+    return selected.intersect(selectableKeys) + (nowRepair - wasRepair)
+}
+
 @Composable
-fun LocationRecoveryScreen(
+internal fun LocationRecoveryScreen(
     /** 「位置」权限：文件坐标与行坐标的读取都被它管辖，扫描前必须拿到 */
     locationGranted: Boolean,
     onGrantLocation: () -> Unit,
     onBack: () -> Unit,
-    hazeState: HazeState = rememberGlassHazeState()
+    hazeState: HazeState = rememberGlassHazeState(),
+    /** 扫描事件源（测试注入；null = 真实扫描）。UI 增量呈现测试用它控制吐批节奏 */
+    scanEvents: (() -> Flow<LocationDisplayRepair.ScanEvent>)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -135,6 +185,7 @@ fun LocationRecoveryScreen(
 
     var scanning by remember { mutableStateOf(true) }
     var scanProgress by remember { mutableStateOf(Triple(0, 0, 0)) }
+    /** 扫描中的部分结果与终态同一结构：扫到哪张，rows 就多一行 */
     var outcome by remember {
         mutableStateOf<LocationDisplayRepair.ScanOutcome?>(null)
     }
@@ -157,9 +208,13 @@ fun LocationRecoveryScreen(
     val repairing = ConvertCenter.isLocationRepairing
     val repairProgress = ConvertCenter.repairProgress
     val repairCurrent = ConvertCenter.repairCurrent
+    /** 在飞的那轮扫描：重扫/离开页面（rememberCoroutineScope 取消）时随它一起回收 */
+    var scanJob by remember { mutableStateOf<Job?>(null) }
 
     val startScan: () -> Unit = {
         if (!ConvertCenter.isLocationRepairing) {
+            // 重扫先掐掉上一轮：两轮并存会互相覆盖状态，也白扫一遍
+            scanJob?.cancel()
             scanning = true
             scanProgress = Triple(0, 0, 0)
             outcome = null
@@ -167,26 +222,29 @@ fun LocationRecoveryScreen(
             showUnknown = false
             showOk = false
             scanError = null
-            scope.launch(Dispatchers.IO) {
+            // 事件在主线程收集：状态写全部落在主线程（此前进度回写来自多个 IO 线程）
+            scanJob = scope.launch {
                 try {
-                    val found = LocationDisplayRepair.scanProducts(
-                        context,
-                        onProgress = { done, total, foundN ->
-                            scanProgress = Triple(done, total, foundN)
-                        })
-                    withContext(Dispatchers.Main) {
-                        outcome = found
-                        // 默认只勾选「需修复」——它们才是用户要修的那几张
-                        selected = found.rows
-                            .filter { it.classification == LocationHealth.Classification.REPAIR_NEEDED }
-                            .map { it.uri.toString() }.toSet()
-                    }
+                    (scanEvents?.invoke() ?: LocationDisplayRepair.scanFlow(context))
+                        .collect { event ->
+                            when (event) {
+                                is LocationDisplayRepair.ScanEvent.Batch -> {
+                                    scanProgress = Triple(event.done, event.total, event.found)
+                                    val previous = outcome?.rows ?: emptyList()
+                                    outcome = applyScanBatch(outcome, event)
+                                    selected = applyBatchToSelection(selected, previous, event)
+                                }
+                                is LocationDisplayRepair.ScanEvent.Finished -> {
+                                    outcome = event.outcome
+                                    scanning = false
+                                }
+                            }
+                        }
+                } catch (e: CancellationException) {
+                    throw e // 取消是正常收尾（重扫 / 离开页面），不当失败
                 } catch (e: Exception) {
-                    withContext(Dispatchers.Main) {
-                        scanError = e.message ?: "体检扫描失败"
-                    }
-                } finally {
-                    withContext(Dispatchers.Main) { scanning = false }
+                    scanError = e.message ?: "体检扫描失败"
+                    scanning = false
                 }
             }
         }
@@ -286,50 +344,54 @@ fun LocationRecoveryScreen(
     }
 
     // ── 列表条目：网格 / 列表两种视图共用同一份分组与顺序（避免两份分页逻辑走偏）──
-    val entries: List<LocEntry> = buildList {
-        fun addPhotos(group: List<LocationDisplayRepair.HealthRow>, selectable: Boolean) {
-            group.forEach { add(LocEntry.Photo(it.uri.toString(), it, selectable)) }
-        }
-        if (repairNeeded.isNotEmpty()) {
-            val keys = repairNeeded.map { it.uri.toString() }.toSet()
-            add(LocEntry.Section("hdr_repair", "需修复（${repairNeeded.size}）",
-                "相册里不显示位置，勾选后可修复", repairNeeded) { select ->
-                selected = if (select) selected + keys else selected - keys
-            })
-            addPhotos(repairNeeded, selectable = true)
-        }
-        if (noLocation.isNotEmpty()) {
-            add(LocEntry.Section("hdr_noloc", "无位置（${noLocation.size}）",
-                "源照片拍摄时未记录坐标，相册不显示且无法恢复"))
-            addPhotos(noLocation, selectable = false)
-        }
-        if (unreadable.isNotEmpty()) {
-            add(LocEntry.Section("hdr_unreadable", "读取失败（${unreadable.size}）",
-                "产物文件读取异常（故障，不是无坐标）"))
-            addPhotos(unreadable, selectable = false)
-        }
-        if (unknown.isNotEmpty()) {
-            val keys = unknown.map { it.uri.toString() }.toSet()
-            add(LocEntry.Section(
-                key = "hdr_unknown",
-                title = "待确认（${unknown.size}）",
-                subtitle = "这些照片文件已带坐标、大概率正常显示；" +
-                    (if (outcome?.calibration?.isUsable == true)
-                        "但个别行坐标读取失败，无法确认"
-                    else "本机媒体库坐标列读不出，无法确认行坐标是否在位") +
-                    "。如发现某张在相册里没位置，展开勾选即可修复",
-                group = if (showUnknown) unknown else emptyList(),
-                expandLabel = if (showUnknown) "收起" else "展开",
-                onToggleSection = { showUnknown = !showUnknown },
-                onToggleGroup = if (showUnknown) { { select ->
+    // 记住：增量扫描每批都换一份 rows，不记住就等于每批重排一次全表
+    val calibrationUsable = outcome?.calibration?.isUsable == true
+    val entries: List<LocEntry> = remember(rows, showUnknown, showOk, calibrationUsable) {
+        buildList {
+            fun addPhotos(group: List<LocationDisplayRepair.HealthRow>, selectable: Boolean) {
+                group.forEach { add(LocEntry.Photo(it.uri.toString(), it, selectable)) }
+            }
+            if (repairNeeded.isNotEmpty()) {
+                val keys = repairNeeded.map { it.uri.toString() }.toSet()
+                add(LocEntry.Section("hdr_repair", "需修复（${repairNeeded.size}）",
+                    "相册里不显示位置，勾选后可修复", repairNeeded) { select ->
                     selected = if (select) selected + keys else selected - keys
-                } } else null
-            ))
-            if (showUnknown) addPhotos(unknown, selectable = true)
-        }
-        if (showOk && okRows.isNotEmpty()) {
-            add(LocEntry.Section("hdr_ok", "已正常（${okRows.size}）", "文件与媒体库行均带坐标"))
-            addPhotos(okRows, selectable = false)
+                })
+                addPhotos(repairNeeded, selectable = true)
+            }
+            if (noLocation.isNotEmpty()) {
+                add(LocEntry.Section("hdr_noloc", "无位置（${noLocation.size}）",
+                    "源照片拍摄时未记录坐标，相册不显示且无法恢复"))
+                addPhotos(noLocation, selectable = false)
+            }
+            if (unreadable.isNotEmpty()) {
+                add(LocEntry.Section("hdr_unreadable", "读取失败（${unreadable.size}）",
+                    "产物文件读取异常（故障，不是无坐标）"))
+                addPhotos(unreadable, selectable = false)
+            }
+            if (unknown.isNotEmpty()) {
+                val keys = unknown.map { it.uri.toString() }.toSet()
+                add(LocEntry.Section(
+                    key = "hdr_unknown",
+                    title = "待确认（${unknown.size}）",
+                    subtitle = "这些照片文件已带坐标、大概率正常显示；" +
+                        (if (calibrationUsable)
+                            "但个别行坐标读取失败，无法确认"
+                        else "本机媒体库坐标列读不出，无法确认行坐标是否在位") +
+                        "。如发现某张在相册里没位置，展开勾选即可修复",
+                    group = if (showUnknown) unknown else emptyList(),
+                    expandLabel = if (showUnknown) "收起" else "展开",
+                    onToggleSection = { showUnknown = !showUnknown },
+                    onToggleGroup = if (showUnknown) { { select ->
+                        selected = if (select) selected + keys else selected - keys
+                    } } else null
+                ))
+                if (showUnknown) addPhotos(unknown, selectable = true)
+            }
+            if (showOk && okRows.isNotEmpty()) {
+                add(LocEntry.Section("hdr_ok", "已正常（${okRows.size}）", "文件与媒体库行均带坐标"))
+                addPhotos(okRows, selectable = false)
+            }
         }
     }
 
@@ -469,7 +531,7 @@ fun LocationRecoveryScreen(
                                 },
                                 style = glassSubtitleStyle()
                             )
-                            if (!scanning && selectable.isNotEmpty()) {
+                            if (selectable.isNotEmpty()) {
                                 Text(
                                     "已选 ${selected.size} 张",
                                     style = TextStyle(fontSize = DesignTokens.BodySmall),
@@ -517,8 +579,9 @@ fun LocationRecoveryScreen(
                         }
                     }
                     val contentState = when {
-                        scanning -> LocationContentState.Loading
                         scanError != null -> LocationContentState.Error
+                        // 边扫边出：扫到可列出的结果就先出结果，还没扫到才停在加载骨架
+                        scanning && entries.isEmpty() -> LocationContentState.Loading
                         repairNeeded.isEmpty() && noLocation.isEmpty() && unknown.isEmpty() &&
                             unreadable.isEmpty() -> LocationContentState.Empty
                         else -> LocationContentState.Content
