@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.min
 import androidx.compose.animation.animateColorAsState
@@ -1209,31 +1210,95 @@ private fun layoutPins(
     val cx = (minX + maxX) / 2
     val cy = (minY + maxY) / 2
     val yCenter = pad + availH / 2f
-    val projected = points.mapIndexed { i, p ->
-        Triple(p.lat, p.lon,
-            ((xs[i] - cx) * scale).toFloat() + w / 2 to
-                ((cy - ys[i]) * scale).toFloat() + yCenter)
+    val px = FloatArray(points.size)
+    val py = FloatArray(points.size)
+    for (i in points.indices) {
+        px[i] = ((xs[i] - cx) * scale).toFloat() + w / 2
+        py[i] = ((cy - ys[i]) * scale).toFloat() + yCenter
     }
     // 邻域聚类（不是网格吸附）：相距不到一个 26dp 格的点必须合成一颗图钉，
     // 否则同一地点的两三张会画成一团互相盖住的圆点，既看不出数量也点不准
-    val groups = mutableListOf<MutableList<Triple<Double, Double, Pair<Float, Float>>>>()
-    projected.forEach { p ->
-        val group = groups.firstOrNull { g ->
-            g.any { q -> hypot(q.third.first - p.third.first, q.third.second - p.third.second) < cell }
-        }
-        if (group != null) group.add(p) else groups.add(mutableListOf(p))
-    }
-    val clusters = groups.map { g ->
+    val groupOf = clusterByNeighborhood(px, py, cell)
+    // 成员顺序 = 扫描顺序（与旧实现逐项一致 → 平均值逐位相同，图钉位置不变）
+    val members = List(if (groupOf.isEmpty()) 0 else groupOf.max() + 1) { ArrayList<Int>() }
+    for (i in groupOf.indices) members[groupOf[i]].add(i)
+    val clusters = members.map { g ->
         MapCluster(
-            lat = g.map { it.first }.average(),
-            lon = g.map { it.second }.average(),
+            lat = g.map { points[it].lat }.average(),
+            lon = g.map { points[it].lon }.average(),
             count = g.size,
-            fx = (g.map { it.third.first }.average().toFloat() / w).coerceIn(0f, 1f),
-            fy = (g.map { it.third.second }.average().toFloat() / h).coerceIn(0f, 1f)
+            fx = (g.map { px[it] }.average().toFloat() / w).coerceIn(0f, 1f),
+            fy = (g.map { py[it] }.average().toFloat() / h).coerceIn(0f, 1f)
         )
     }
     val metersPerPx = 111320.0 * cosLat / scale
     return PinLayout(clusters, metersPerPx * barPx)
+}
+
+/** 空间桶：落在同一格里的点下标 + 桶内最小分组号（当搜索下界用） */
+private class PinBucket {
+    val points = ArrayList<Int>()
+    var minGroup: Int = Int.MAX_VALUE
+}
+
+private fun pinBucketKey(bx: Int, by: Int): Long =
+    (bx.toLong() shl 32) or (by.toLong() and 0xFFFFFFFFL)
+
+/**
+ * 邻域聚类（投影后的画布坐标）：每个点归入「已有成员与它相距 < cell 的最早分组」，
+ * 都不沾边就自成一簇。返回每个点的分组号（分组号按创建顺序）。
+ *
+ * 与「逐点扫全部分组」的朴素实现**逐项等价**——同样的点序、同样的分组、同样的成员顺序，
+ * 差别只在候选范围：桶边长 = cell，相距 < cell 的两点必落在相邻 3×3 桶内，
+ * 所以只需看邻桶；本桶先扫（最容易命中，拿到上界后其余点多数不必量距离），
+ * 邻桶里的最小分组号当下界，命中下界即收工。散开时朴素实现要逐点扫全部分组（O(n²)），
+ * 这里只碰相邻桶——扫完那一刻不再卡顿。
+ */
+internal fun clusterByNeighborhood(xs: FloatArray, ys: FloatArray, cell: Float): IntArray {
+    val n = xs.size
+    val groupOf = IntArray(n) { -1 }
+    if (n == 0) return groupOf
+    val buckets = HashMap<Long, PinBucket>()
+    val near = arrayOfNulls<PinBucket>(9)
+    var groupCount = 0
+    for (i in 0 until n) {
+        val x = xs[i]
+        val y = ys[i]
+        val bx = floor(x / cell).toInt()
+        val by = floor(y / cell).toInt()
+        // 邻桶（本桶排第一：最容易命中，先拿到上界）+ 邻桶内的最小分组号：答案不可能比它更小
+        var nearCount = 0
+        var lowerBound = Int.MAX_VALUE
+        buckets[pinBucketKey(bx, by)]?.let { b ->
+            near[nearCount++] = b
+            lowerBound = b.minGroup
+        }
+        for (dx in -1..1) for (dy in -1..1) {
+            if (dx == 0 && dy == 0) continue
+            val b = buckets[pinBucketKey(bx + dx, by + dy)] ?: continue
+            near[nearCount++] = b
+            if (b.minGroup < lowerBound) lowerBound = b.minGroup
+        }
+        var best = Int.MAX_VALUE
+        for (k in 0 until nearCount) {
+            val b = near[k]!!
+            for (j in b.points) {
+                val g = groupOf[j]
+                // 分组号不比当前最优小的不必量距离：它改不了结果
+                if (g < best && hypot(xs[j] - x, ys[j] - y) < cell) {
+                    best = g
+                    if (best == lowerBound) break // 已达下界，邻域不必再扫
+                }
+            }
+            if (best == lowerBound) break
+        }
+        val g = if (best == Int.MAX_VALUE) groupCount++ else best
+        groupOf[i] = g
+        val b = buckets.getOrPut(pinBucketKey(bx, by)) { PinBucket() }
+        b.points.add(i)
+        if (g < b.minGroup) b.minGroup = g
+    }
+    return groupOf
 }
 
 private fun formatDistance(meters: Double): String =
