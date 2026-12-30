@@ -3,6 +3,8 @@ package com.vliveconvert.app
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -13,7 +15,11 @@ import com.vliveconvert.app.ui.LocalReduceMotion
 import com.vliveconvert.app.ui.LocationRecoveryScreen
 import com.vliveconvert.app.ui.theme.VLiveConvertTheme
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -115,6 +121,59 @@ class LocationRecoveryIncrementalUiTest {
         waitForText("需修复（2）")
         assertTrue("扫完应选中全部需修复", hasText("已选 2 张"))
         assertTrue("扫完不再显示体检中", !hasText("体检中 2/2"))
+    }
+
+    /**
+     * 事件来自后台线程（真实扫描的探针就是这样）：界面仍必须更新。
+     * 守护「状态写恒在主线程」——收集跑在组合作用域的 unconfined 上下文里时，
+     * 恢复会落在发送方线程上，主线程帧推进看不到这次失效（曾表现为验收截图偶发超时）。
+     */
+    @Test
+    fun eventsFromBackgroundThreadStillReachTheUi() {
+        val first = row("IMG_1.jpg", 1, LocationHealth.Classification.REPAIR_NEEDED)
+        render {
+            channelFlow {
+                launch(Dispatchers.IO) {
+                    send(batch(listOf(first), done = 1, total = 1))
+                    send(LocationDisplayRepair.ScanEvent.Finished(outcome(listOf(first))))
+                }
+            }
+        }
+
+        waitForText("需修复（1）")
+        assertTrue("后台线程来的事件也要落到界面上", hasText("已选 1 张"))
+    }
+
+    /**
+     * 增量插入不能把列表顶走：先出「无位置」，再出排在它上面的「需修复」时，
+     * 列表必须钉在顶部——LazyGrid 会锚住「原先的首项」，插到它上面的新分段头
+     * 会被顶出视口（用户看不到新出的分组，扫完列表停在半腰）。
+     */
+    @Test
+    fun rowsInsertedAboveKeepTheListPinnedToTop() {
+        val noLocation = row("IMG_1.jpg", 1, LocationHealth.Classification.NO_LOCATION)
+        val repair = row("IMG_2.jpg", 2, LocationHealth.Classification.REPAIR_NEEDED)
+        val gate = CompletableDeferred<Unit>()
+        render {
+            flow {
+                emit(batch(listOf(noLocation), done = 1, total = 2))
+                gate.await() // 让「无位置」先渲染出来，锚住首项
+                emit(batch(listOf(repair), done = 2, total = 2))
+                emit(LocationDisplayRepair.ScanEvent.Finished(outcome(listOf(noLocation, repair))))
+            }
+        }
+
+        waitForText("无位置（1）")
+        gate.complete(Unit)
+        waitForText("已选 1 张")
+
+        val ranges = compose.onAllNodes(hasScrollAction(), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .mapNotNull { it.config[SemanticsProperties.VerticalScrollAxisRange] }
+        assertTrue("应能读到列表滚动位置", ranges.isNotEmpty())
+        val scrollValue: Float = ranges.first().value()
+        assertEquals("增量插入不该把列表顶走", 0.0, scrollValue.toDouble(), 0.5)
+        assertTrue("插到上面的分段头必须出现在视口里", hasText("需修复（1）"))
     }
 
     /** 口径升级：已经出过的「待确认」被整表替换成「需修复」，并自动入列 */

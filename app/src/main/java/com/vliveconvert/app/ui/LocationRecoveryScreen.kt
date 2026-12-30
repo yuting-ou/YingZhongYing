@@ -7,6 +7,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -169,6 +171,13 @@ internal fun applyBatchToSelection(
     return selected.intersect(selectableKeys) + (nowRepair - wasRepair)
 }
 
+/** 列表是否停在顶部（增量插入前用来判断要不要钉回顶部） */
+private fun LazyGridState.isAtTop(): Boolean =
+    firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0
+
+private fun LazyListState.isAtTop(): Boolean =
+    firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0
+
 @Composable
 internal fun LocationRecoveryScreen(
     /** 「位置」权限：文件坐标与行坐标的读取都被它管辖，扫描前必须拿到 */
@@ -183,6 +192,7 @@ internal fun LocationRecoveryScreen(
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
 
     var scanning by remember { mutableStateOf(true) }
     var scanProgress by remember { mutableStateOf(Triple(0, 0, 0)) }
@@ -230,6 +240,9 @@ internal fun LocationRecoveryScreen(
                 try {
                     (scanEvents?.invoke() ?: LocationDisplayRepair.scanFlow(context))
                         .collect { event ->
+                            // 应用这批之前先记下用户是否停在顶部：插入到「原先首项」上方时
+                            // 列表会锚住旧首项，插到它上面的新内容就被顶出视口了
+                            val atTop = if (listMode) listState.isAtTop() else gridState.isAtTop()
                             when (event) {
                                 is LocationDisplayRepair.ScanEvent.Batch -> {
                                     scanProgress = Triple(event.done, event.total, event.found)
@@ -241,6 +254,12 @@ internal fun LocationRecoveryScreen(
                                     outcome = event.outcome
                                     scanning = false
                                 }
+                            }
+                            // 用户本来就停在顶部 → 钉回顶部，新出的分组才看得见；
+                            // 用户滚过 → 尊重他的位置，不动
+                            if (atTop) {
+                                gridState.requestScrollToItem(0)
+                                listState.requestScrollToItem(0)
                             }
                         }
                 } catch (e: CancellationException) {
@@ -636,6 +655,7 @@ internal fun LocationRecoveryScreen(
                             selected = selected,
                             listMode = listMode,
                             gridState = gridState,
+                            listState = listState,
                             onToggleRow = { row ->
                                 val key = row.uri.toString()
                                 selected = if (key in selected) selected - key else selected + key
@@ -943,10 +963,12 @@ private fun LocContentView(
     selected: Set<String>,
     listMode: Boolean,
     gridState: LazyGridState,
+    listState: LazyListState,
     onToggleRow: (LocationDisplayRepair.HealthRow) -> Unit
 ) {
     if (listMode) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             // 底部留出整块 Dock 的高度：产物缩略图很鲜艳，从半透明 Dock 底下滚过会糊成
             // 一片彩色，按钮上的字也跟着花掉
