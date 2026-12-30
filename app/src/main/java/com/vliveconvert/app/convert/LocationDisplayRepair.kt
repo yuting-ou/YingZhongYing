@@ -7,12 +7,14 @@ import android.net.Uri
 import android.provider.MediaStore
 import com.vliveconvert.app.service.ConvertedStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import java.io.File
-import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -47,6 +49,9 @@ internal object LocationDisplayRepair {
 
     /** 嗅探并行度：IO 密集，4 路已能打满 FUSE 读取 */
     private const val SCAN_PARALLELISM = 4
+
+    /** 增量吐批节流间隔：最多每 200ms 吐一批，UI 每秒最多 5 次更新（不逐行刷界面） */
+    private const val SCAN_BATCH_INTERVAL_NANOS = 200L * 1_000_000L
 
     /** 可用空间低于该值自动暂停（回收站副本持续增长，给系统留足余量） */
     private const val MIN_FREE_BYTES = 10L * 1024 * 1024 * 1024
@@ -292,7 +297,79 @@ internal object LocationDisplayRepair {
     }
 
     /**
-     * 扫描本工具全部转换产物，逐张做位置体检并按判定矩阵分类。
+     * 增量扫描事件：扫到哪张出哪张，UI 归并进已有列表，扫完给终态。
+     */
+    sealed interface ScanEvent {
+        /**
+         * 一批增量结果（按节流吐出，不是每行一次）。
+         * @param added 本批新发现、已按当前口径分类的产物行（已按 [ROW_ORDER] 排好）
+         * @param reclassified 非 null = 判定口径升级（列名义不可读，但已有一行直接读到
+         * 坐标 → 列实际可读）：此前所有行必须按新口径重算，这里给出全量重算结果，
+         * UI 整体替换。一次扫描最多一次，且与 [added] 互斥（重算结果已含本批新行）。
+         */
+        data class Batch(
+            val calibration: LocationHealth.ColumnCalibration,
+            val calibDetail: String,
+            val added: List<HealthRow>,
+            val reclassified: List<HealthRow>?,
+            /** 已探针完的候选行数 */
+            val done: Int,
+            /** 候选行总数 */
+            val total: Int,
+            /** 已发现的产物行数 */
+            val found: Int
+        ) : ScanEvent
+
+        /** 终态：与一次性扫描逐行一致的全量结果 */
+        data class Finished(val outcome: ScanOutcome) : ScanEvent
+    }
+
+    /**
+     * 结果行排序键（终态与增量共用）：拍摄时间倒序 → 文件名倒序 → URI 倒序。
+     * 末位 URI 兜底只是把「同一时刻同名」这类并列定死，让增量归并的顺序与终态
+     * 完全一致（否则终态会因并发完成顺序不同而与增量列表次序打架）。
+     */
+    val ROW_ORDER: Comparator<HealthRow> = compareByDescending<HealthRow> { it.dateTaken }
+        .thenByDescending { it.name }
+        .thenByDescending { it.uri.toString() }
+
+    /**
+     * 增量归并：base 与 added 都已按 [ROW_ORDER] 有序时 O(n+k) 归并，不重排全表。
+     * 增量列表因此始终等于终态顺序——扫完不会出现一次整体重排。
+     */
+    fun mergeRows(base: List<HealthRow>, added: List<HealthRow>): List<HealthRow> {
+        if (added.isEmpty()) return base
+        if (base.isEmpty()) return added
+        val out = ArrayList<HealthRow>(base.size + added.size)
+        var i = 0
+        var j = 0
+        while (i < base.size && j < added.size) {
+            if (ROW_ORDER.compare(base[i], added[j]) <= 0) out.add(base[i++]) else out.add(added[j++])
+        }
+        while (i < base.size) out.add(base[i++])
+        while (j < added.size) out.add(added[j++])
+        return out
+    }
+
+    /** 扫描候选行：阶段 A（索引直查，免嗅探）与阶段 B（全相册嗅探）合成一张待检表 */
+    private data class Candidate(
+        val uri: Uri,
+        val name: String,
+        val dateTaken: Long,
+        /** true = 先嗅探头部确认是本工具产物；false = 索引已确认，直接体检 */
+        val needsSniff: Boolean
+    )
+
+    /** 一行探针读完后的全部原始信号（分类前） */
+    private data class RawRow(
+        val uri: Uri, val name: String, val dateTaken: Long,
+        val probe: LocationHealth.Probe,
+        val rowCoordsRaw: Pair<Double, Double>?,
+        val presenceViaSel: Boolean?
+    )
+
+    /**
+     * 增量扫描（边扫边出）：冷流——收集时才开工，取消收集即停工回收。
      *
      * 两阶段收集（同旧版）：
      * - **索引直查**：ConvertedStore（源路径→产物 URI）命中的行直接体检，免嗅探
@@ -302,6 +379,44 @@ internal object LocationDisplayRepair {
      * 体检信号：文件字节（[probeUri]：头 256KB 查 EXIF/XMP，都没有再全量读查视频段）
      * + 行坐标（[ColumnSignal]；每行都做直接读——列不可读时该读数仍进诊断报告，
      * 且若任一行意外读到值，说明列实际可读，整体升级为可读（escalate））。
+     *
+     * 并发：固定 [SCAN_PARALLELISM] 个取号协程，不再为每行 launch 一个协程
+     * （几千行就是几千个协程对象，纯堆积）。判定口径与一次性扫描逐行一致——
+     * 升级（escalate）从「扫完再算」改成「读到即升级并重算此前所有行」，终态相同。
+     */
+    fun scanFlow(
+        context: Context,
+        /** 测试注入的列读信号；null = 现场校准 */
+        columnSignal: ColumnSignal? = null,
+        /** 吐批节流间隔（纳秒）；测试传 0 = 每行即吐 */
+        batchIntervalNanos: Long = SCAN_BATCH_INTERVAL_NANOS,
+        /** 时钟注入（测试用）；默认墙钟 */
+        nanoTime: () -> Long = System::nanoTime
+    ): Flow<ScanEvent> = flow {
+        val events = Channel<ScanEvent>(Channel.UNLIMITED)
+        try {
+            coroutineScope {
+                // 扫描在 IO 上跑，事件经通道回到收集方（Flow 只允许单协程 emit）
+                val producer = launch(Dispatchers.IO) {
+                    try {
+                        runScan(context, columnSignal, batchIntervalNanos, nanoTime) {
+                            events.trySend(it)
+                        }
+                    } finally {
+                        events.close()
+                    }
+                }
+                for (event in events) emit(event)
+                producer.join() // 扫描异常在此上抛（通道关闭后循环自然结束）
+            }
+        } finally {
+            events.cancel() // 取消/异常：丢弃未消费事件，不留堆积
+        }
+    }
+
+    /**
+     * 一次性扫描（兼容入口）：跑完 [scanFlow] 取终态。
+     * 增量只是把「扫完再出」改成「边扫边出」，判定与终态逐行一致。
      */
     suspend fun scanProducts(
         context: Context,
@@ -310,14 +425,27 @@ internal object LocationDisplayRepair {
         /** 测试注入的列读信号；null = 现场校准 */
         columnSignal: ColumnSignal? = null
     ): ScanOutcome {
-        val resolver = context.contentResolver
-        val signal = columnSignal ?: calibrateColumns(resolver)
-        val images = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val processed = loadProcessed(context)
+        var outcome: ScanOutcome? = null
+        scanFlow(context, columnSignal).collect { event ->
+            when (event) {
+                is ScanEvent.Batch -> onProgress(event.done, event.total, event.found)
+                is ScanEvent.Finished -> outcome = event.outcome
+            }
+        }
+        return requireNotNull(outcome) { "扫描结束却没有终态" }
+    }
 
+    /** 收集待检行（两阶段），口径与旧实现一致 */
+    private fun collectCandidates(
+        context: Context,
+        resolver: android.content.ContentResolver,
+        images: Uri,
+        processed: Set<String>
+    ): List<Candidate> {
+        val candidates = ArrayList<Candidate>()
         // ── 阶段 A：索引直查（ConvertedStore：源路径 → 产物 URI）──
         val pairs = try { ConvertedStore.load(context).toList() } catch (_: Exception) { emptyList() }
-        val indexedRows = ArrayList<Triple<Uri, String, Long>>()
+        val indexedKeys = HashSet<Uri>()
         for ((srcPath, outUriString) in pairs) {
             val uri = try { Uri.parse(outUriString) } catch (_: Exception) { continue }
             try {
@@ -331,16 +459,13 @@ internal object LocationDisplayRepair {
                     if (!c.moveToFirst()) return@use // 行已失效（删除/移动）：交嗅探兜底
                     val name = c.getString(0) ?: File(srcPath).name
                     val dateTaken = if (c.isNull(1)) 0L else c.getLong(1)
-                    indexedRows.add(Triple(uri, name, dateTaken))
+                    candidates.add(Candidate(uri, name, dateTaken, needsSniff = false))
+                    indexedKeys.add(uri)
                 }
             } catch (_: Exception) {}
         }
 
         // ── 阶段 B：全相册嗅探（排除索引已报与已处理名单）──
-        val indexedKeys = HashSet<Uri>()
-        for ((uri, _, _) in indexedRows) indexedKeys.add(uri)
-        data class Row(val uri: Uri, val name: String, val dateTaken: Long)
-        val rows = ArrayList<Row>()
         try {
             resolver.query(
                 images,
@@ -362,95 +487,207 @@ internal object LocationDisplayRepair {
                     val name = c.getString(1) ?: continue
                     if (name in processed) continue
                     val dateTaken = if (c.isNull(2)) 0L else c.getLong(2)
-                    rows.add(Row(uri, name, dateTaken))
+                    candidates.add(Candidate(uri, name, dateTaken, needsSniff = true))
                 }
             }
         } catch (_: Exception) {}
+        return candidates
+    }
 
-        // 并行体检：文件探针 + 行坐标直接读 +（selection 模式下的）在位判定
-        data class RawRow(
-            val uri: Uri, val name: String, val dateTaken: Long,
-            val probe: LocationHealth.Probe,
-            val rowCoordsRaw: Pair<Double, Double>?,
-            val presenceViaSel: Boolean?
-        )
-        val raws = Collections.synchronizedList(ArrayList<RawRow>())
-        val total = indexedRows.size + rows.size
-        val done = AtomicInteger(0)
-        val sem = Semaphore(SCAN_PARALLELISM)
-        suspend fun probeAll(uri: Uri, name: String, dateTaken: Long) {
-            sem.withPermit {
-                try {
-                    raws.add(RawRow(
-                        uri, name, dateTaken,
-                        probeUri(resolver, uri),
-                        signal.readDirect(uri),
-                        if (signal.calibration == LocationHealth.ColumnCalibration.READABLE_VIA_SELECTION)
-                            signal.readPresenceViaSelection(uri) else null))
-                } catch (_: Exception) {
-                } finally {
-                    onProgress(done.incrementAndGet(), total, raws.size)
-                }
-            }
-        }
+    /** 扫描主体：收集候选 → 固定并发探针 → 攒批吐事件 → 落盘非产物名单 → 终态 */
+    private suspend fun runScan(
+        context: Context,
+        columnSignal: ColumnSignal?,
+        batchIntervalNanos: Long,
+        nanoTime: () -> Long,
+        send: (ScanEvent) -> Unit
+    ) {
+        val resolver = context.contentResolver
+        val signal = columnSignal ?: calibrateColumns(resolver)
+        val images = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val processed = loadProcessed(context)
+        val candidates = collectCandidates(context, resolver, images, processed)
+        val session = ScanSession(signal, candidates.size, batchIntervalNanos, nanoTime, send)
+        val processedLock = Any()
+
         coroutineScope {
-            for ((uri, name, dateTaken) in indexedRows) {
-                launch(Dispatchers.IO) { probeAll(uri, name, dateTaken) }
-            }
-            for (row in rows) {
+            val next = AtomicInteger(0)
+            repeat(SCAN_PARALLELISM) {
                 launch(Dispatchers.IO) {
-                    sem.withPermit {
-                        try {
-                            val header = readHeader(resolver, row.uri, SCAN_SNIFF_LIMIT)
-                                ?: return@withPermit
-                            if (containsBytes(header, APP_OUTPUT_MARKER)) {
-                                raws.add(RawRow(
-                                    row.uri, row.name, row.dateTaken,
-                                    probeUri(resolver, row.uri),
-                                    signal.readDirect(row.uri),
-                                    if (signal.calibration == LocationHealth.ColumnCalibration.READABLE_VIA_SELECTION)
-                                        signal.readPresenceViaSelection(row.uri) else null))
-                            } else {
-                                synchronized(processed) { processed.add(row.name) }
-                            }
-                        } catch (_: Exception) {
-                        } finally {
-                            onProgress(done.incrementAndGet(), total, raws.size)
-                        }
+                    while (true) {
+                        // 取消/中断：每取一行前先探一次，停了就不再往下扫
+                        coroutineContext.ensureActive()
+                        val i = next.getAndIncrement()
+                        if (i >= candidates.size) break
+                        probeCandidate(resolver, signal, candidates[i], session, processed, processedLock)
                     }
                 }
             }
         }
+        // 扫完才落盘非产物名单（中途取消不落：名单只含已确认的非产物，下次重嗅探即可）
         saveProcessed(context, processed)
-        onProgress(total, total, raws.size)
+        send(ScanEvent.Finished(session.finish()))
+    }
 
-        // ── 分类（判定矩阵）：escalate = 列名义不可读，但有任一行读到值 → 实际可读 ──
-        val escalated = raws.any { it.rowCoordsRaw != null }
-        val columnsReadable = signal.calibration.isUsable || escalated
-        val classified = raws.map { r ->
-            val presence: Boolean? = when (signal.calibration) {
-                LocationHealth.ColumnCalibration.READABLE_VIA_SELECTION -> r.presenceViaSel
-                LocationHealth.ColumnCalibration.READABLE -> r.rowCoordsRaw != null
-                LocationHealth.ColumnCalibration.OPAQUE,
-                LocationHealth.ColumnCalibration.FAILED ->
-                    if (escalated) r.rowCoordsRaw != null else null
+    /** 探针一行：嗅探（阶段 B）→ 文件字节 + 行坐标 → 交 [ScanSession] 归批 */
+    private fun probeCandidate(
+        resolver: android.content.ContentResolver,
+        signal: ColumnSignal,
+        candidate: Candidate,
+        session: ScanSession,
+        processed: MutableSet<String>,
+        processedLock: Any
+    ) {
+        val raw = try {
+            if (candidate.needsSniff) {
+                val header = readHeader(resolver, candidate.uri, SCAN_SNIFF_LIMIT)
+                when {
+                    header == null -> null // 读不动：既不当产物也不记名单（与旧实现一致）
+                    !containsBytes(header, APP_OUTPUT_MARKER) -> {
+                        synchronized(processedLock) { processed.add(candidate.name) }
+                        null
+                    }
+                    else -> probeRaw(resolver, signal, candidate)
+                }
+            } else {
+                probeRaw(resolver, signal, candidate)
             }
-            val fileUnreadable = r.probe.unreadable
-            val fileHasExif = r.probe.exif != null
-            val hasFallback = r.probe.xmp != null || r.probe.video != null
+        } catch (_: Exception) {
+            null
+        }
+        if (raw == null) session.onSkipped() else session.onProbed(raw)
+    }
+
+    /** 并行体检一行：文件探针 + 行坐标直接读 +（selection 模式下的）在位判定 */
+    private fun probeRaw(
+        resolver: android.content.ContentResolver,
+        signal: ColumnSignal,
+        candidate: Candidate
+    ): RawRow = RawRow(
+        candidate.uri, candidate.name, candidate.dateTaken,
+        probeUri(resolver, candidate.uri),
+        signal.readDirect(candidate.uri),
+        if (signal.calibration == LocationHealth.ColumnCalibration.READABLE_VIA_SELECTION)
+            signal.readPresenceViaSelection(candidate.uri) else null)
+
+    /**
+     * 一次扫描的增量状态机：探针结果进来归批，按节流决定何时吐出一批。
+     *
+     * 所有读写都在同一把锁内（吐批走 trySend，永不阻塞，不会与探针死锁）；
+     * 一次扫描只保留一份行表——不再「原始行 + 分类行」两份并存。
+     */
+    private class ScanSession(
+        private val signal: ColumnSignal,
+        private val total: Int,
+        private val intervalNanos: Long,
+        private val nanoTime: () -> Long,
+        private val send: (ScanEvent) -> Unit
+    ) {
+        private val lock = Any()
+        private val rows = ArrayList<HealthRow>()
+        private val pending = ArrayList<HealthRow>()
+        private var escalated = false
+        private var done = 0
+        private var dirty = false
+        private var lastEmitNanos = Long.MIN_VALUE
+
+        /** 判定矩阵里的「列是否可读」：校准可用，或已升级 */
+        private val columnsReadable: Boolean
+            get() = signal.calibration.isUsable || escalated
+
+        /** 一行产物体检完成：分类入表，必要时吐批 */
+        fun onProbed(raw: RawRow) = synchronized(lock) {
+            done++
+            val before = escalated
+            if (raw.rowCoordsRaw != null) escalated = true
+            rows.add(classify(raw))
+            dirty = true
+            if (!before && escalated && !signal.calibration.isUsable) {
+                // 口径升级：此前所有行按新口径重算，整表替换（一次扫描最多一次）
+                for (i in rows.indices) rows[i] = reclassify(rows[i])
+                pending.clear()
+                flushLocked(force = true, replaceAll = true)
+            } else {
+                pending.add(rows.last())
+                flushLocked(force = false, replaceAll = false)
+            }
+        }
+
+        /** 一行探完但没产出（非产物 / 读不动 / 异常）：只推进进度 */
+        fun onSkipped() = synchronized(lock) {
+            done++
+            dirty = true
+            flushLocked(force = false, replaceAll = false)
+        }
+
+        /** 终态：把剩余增量吐完，再给排序后的全量结果 */
+        fun finish(): ScanOutcome = synchronized(lock) {
+            flushLocked(force = true, replaceAll = false)
+            ScanOutcome(signal.calibration, signal.detail, rows.sortedWith(ROW_ORDER))
+        }
+
+        private fun flushLocked(force: Boolean, replaceAll: Boolean) {
+            if (!force) {
+                if (!dirty) return
+                // 首批发得越早越好（用户马上看到第一张）；之后按节流间隔走
+                if (lastEmitNanos != Long.MIN_VALUE &&
+                    nanoTime() - lastEmitNanos < intervalNanos) return
+            }
+            val added = if (pending.isEmpty()) emptyList() else pending.sortedWith(ROW_ORDER)
+            val replaced = if (replaceAll) rows.sortedWith(ROW_ORDER) else null
+            pending.clear()
+            dirty = false
+            lastEmitNanos = nanoTime()
+            send(ScanEvent.Batch(
+                calibration = signal.calibration,
+                calibDetail = signal.detail,
+                added = added,
+                reclassified = replaced,
+                done = done, total = total, found = rows.size))
+        }
+
+        // ── 判定矩阵（与一次性扫描同一口径）：escalate = 列名义不可读，但有行读到值 ──
+
+        private fun classify(raw: RawRow): HealthRow = buildRow(
+            raw.uri, raw.name, raw.dateTaken, raw.probe, raw.rowCoordsRaw,
+            presenceOf(raw.rowCoordsRaw, raw.presenceViaSel))
+
+        /** 口径升级后重算一行：行里留着全部原始信号，presence 按新口径重取 */
+        private fun reclassify(row: HealthRow): HealthRow = buildRow(
+            row.uri, row.name, row.dateTaken, row.probe, row.rowCoordsRaw,
+            presenceOf(row.rowCoordsRaw, row.rowCoordsPresent))
+
+        private fun presenceOf(
+            rowCoordsRaw: Pair<Double, Double>?,
+            presenceViaSel: Boolean?
+        ): Boolean? = when (signal.calibration) {
+            LocationHealth.ColumnCalibration.READABLE_VIA_SELECTION -> presenceViaSel
+            LocationHealth.ColumnCalibration.READABLE -> rowCoordsRaw != null
+            LocationHealth.ColumnCalibration.OPAQUE,
+            LocationHealth.ColumnCalibration.FAILED ->
+                if (columnsReadable) rowCoordsRaw != null else null
+        }
+
+        private fun buildRow(
+            uri: Uri, name: String, dateTaken: Long,
+            probe: LocationHealth.Probe,
+            rowCoordsRaw: Pair<Double, Double>?,
+            presence: Boolean?
+        ): HealthRow {
+            val fileUnreadable = probe.unreadable
+            val fileHasExif = probe.exif != null
+            val hasFallback = probe.xmp != null || probe.video != null
             val c = LocationHealth.classify(
                 fileUnreadable, fileHasExif, hasFallback, columnsReadable, presence)
-            HealthRow(
-                uri = r.uri, name = r.name, dateTaken = r.dateTaken,
-                probe = r.probe,
-                rowCoordsRaw = r.rowCoordsRaw,
+            return HealthRow(
+                uri = uri, name = name, dateTaken = dateTaken,
+                probe = probe,
+                rowCoordsRaw = rowCoordsRaw,
                 rowCoordsPresent = presence,
                 classification = c,
                 reason = LocationHealth.classificationReason(
                     c, fileHasExif, hasFallback, columnsReadable, presence))
-        }.sortedWith(
-            compareByDescending<HealthRow> { it.dateTaken }.thenByDescending { it.name })
-        return ScanOutcome(signal.calibration, signal.detail, classified)
+        }
     }
 
     /** 只重建传入的记录（选中式修复）：逐张走 [LocationHealth.repairProduct]，
