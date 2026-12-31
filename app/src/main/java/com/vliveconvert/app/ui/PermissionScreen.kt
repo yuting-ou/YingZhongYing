@@ -147,7 +147,9 @@ fun PermissionScreen(
                     PermissionRow(
                         kind = PermissionKind.Location,
                         title = "位置权限",
-                        impact = "没有它，转换后的照片会丢失 GPS ${unbreakable("地点")}。",
+                        // 与实际行为一致：缺位置权限时转换被门禁拦下（弹窗只有「去授权 / 取消」），
+                        // 不是「照样转换只是丢地点」——那样写会让用户以为可以先转再补
+                        impact = "没有它，无法开始转换：系统读取照片时会抹掉${unbreakable("坐标")}。",
                         tint = statusColors.warning
                     )
                     GlassDivider()

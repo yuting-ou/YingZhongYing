@@ -681,7 +681,7 @@ class MainActivity : ComponentActivity() {
             // 并不包含视频访问，此时会找不到伴生视频，须明确提示而非误报成功
             val videoGranted = result[Manifest.permission.READ_MEDIA_VIDEO] == true
             val locationHint = if (!hasMediaLocationPermission())
-                "；未授予「位置」权限：转换将丢失照片 GPS 地点信息" else ""
+                "；未授予「位置」权限：无法开始转换" else ""
             ConvertCenter.statusText = (if (videoGranted) "已获得读取照片和视频权限"
                          else "已授权照片，但缺少完整视频权限：无法找到双文件实况的伴生视频，" +
                               "请到系统设置的权限页改为「允许所有照片和视频」") + locationHint
@@ -701,7 +701,7 @@ class MainActivity : ComponentActivity() {
         if (hasReadPermission()) {
             ConvertCenter.statusText = if (hasMediaLocationPermission())
                 "已获得读取照片和视频权限"
-            else "已获得媒体权限；未授予「位置」权限：转换将丢失照片 GPS 地点信息"
+            else "已获得媒体权限；未授予「位置」权限：无法开始转换"
         }
         // 从系统设置手动授予位置权限返回 → 自动继续挂起的动作（开始/重新转换）
         val action = pendingLocationAction

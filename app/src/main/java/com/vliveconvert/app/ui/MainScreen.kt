@@ -247,7 +247,9 @@ fun MainScreen(
                     Icons.Filled.PlayArrow, onStartConvert,
                     MaterialTheme.colorScheme.primary))
             if (locationMissing) add(
-                Notice("未授予「位置」权限，转换会丢失 GPS 地点" + unbreakable("信息"),
+                // 与门禁行为一致：缺位置权限时「开始转换」被拦下（弹窗只有「去授权 / 取消」），
+                // 不是「照样转换只是丢地点」——那样写会让人以为可以先转再补授权
+                Notice("未授予「位置」权限，无法开始" + unbreakable("转换"),
                     "去授权", statusColors.warning, Icons.Filled.LocationOn, onGrantLocation,
                     MaterialTheme.colorScheme.primary))
             if (reconvertCount > 0 && !isConverting) add(

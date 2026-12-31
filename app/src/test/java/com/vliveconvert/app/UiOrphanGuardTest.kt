@@ -169,7 +169,7 @@ class UiOrphanGuardTest {
         val expectations = mapOf(
             "SettingsScreen" to listOf("删除原图", "保留原图", "文件", "执行", "（推荐）"),
             "FixTimeScreen" to listOf("「修改时间」"),
-            "PermissionScreen" to listOf("照片", "转换", "地点", "通知"),
+            "PermissionScreen" to listOf("照片", "转换", "坐标", "通知"),
             "BrokenRepairScreen" to listOf("列出"),
             "MainScreen" to listOf("继续", "信息", "恢复")
         )
@@ -229,7 +229,7 @@ class UiOrphanGuardTest {
         val impacts = listOf(
             "没有它，无法扫描相册中的实况${unbreakable("照片")}。",
             "没有它，找不到伴生 MP4，无法完成${unbreakable("转换")}。",
-            "没有它，转换后的照片会丢失 GPS ${unbreakable("地点")}。",
+            "没有它，无法开始转换：系统读取照片时会抹掉${unbreakable("坐标")}。",
             "没有它，仍可转换，但不会显示完成${unbreakable("通知")}。"
         )
         // 权限行说明宽度：屏宽 − 页边距 32 − 组卡内边距 32 − 图标 38 − 间距 12 = 屏宽 − 114
@@ -248,7 +248,7 @@ class UiOrphanGuardTest {
     fun mainNoticesDoNotOrphan() {
         val notices = listOf(
             Triple(4, "中断", { n: String -> "上次转换被中断，$n 张待转换可" + unbreakable("继续") }),
-            Triple(3, "位置", { n: String -> "未授予「位置」权限，转换会丢失 GPS 地点" + unbreakable("信息") }),
+            Triple(3, "位置", { _: String -> "未授予「位置」权限，无法开始" + unbreakable("转换") }),
             Triple(4, "缺位置", { n: String -> "$n 张照片缺位置" + unbreakable("信息") }),
             Triple(2, "可恢复", { n: String -> "$n 项原图 30 天内可" + unbreakable("恢复") })
         )
