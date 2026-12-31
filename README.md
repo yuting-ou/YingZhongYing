@@ -7,10 +7,20 @@
 > 是 [brovast/VLiveConvert](https://github.com/brovast/VLiveConvert) 的改进版（v2.0.0），
 > 基于 GPL-3.0 协议继续开源，改进内容见文末「改进版变更记录」。
 >
-> **下载 APK**：[Releases 页面](https://github.com/yuting-ou/YingZhongYing/releases/tag/v3.0.0) ——
-> 点开 `VivoLivePhoto-v3.0.0.apk` 即可直接安装（**正式版** · 液态玻璃行为词汇全应用铺满 +
-> v3 签名轮换；旧版 v2.8.0 及以前可直接覆盖安装，数据保留）。
-> 亦可从 [Release 附件直链](https://github.com/yuting-ou/YingZhongYing/releases/download/v3.0.0/VivoLivePhoto-v3.0.0.apk) 下载，内容一致。
+> **下载 APK**：[Releases 页面](https://github.com/yuting-ou/YingZhongYing/releases/tag/v3.1.0) ——
+> 点开 `VivoLivePhoto-v3.1.0.apk` 即可直接安装（**正式版** · 细节打磨收尾：底栏透镜不再卡住、
+> 减少动效补齐漏网、提示文案与实际行为对齐；旧版可直接覆盖安装，数据保留）。
+> 亦可从 [Release 附件直链](https://github.com/yuting-ou/YingZhongYing/releases/download/v3.1.0/VivoLivePhoto-v3.1.0.apk) 下载，内容一致。
+>
+> **v3.1.0 正式版（test1~test4 四轮打磨转正）**：
+> ①底栏透镜不再卡住——转换中拖动透镜时此前每完成一张就打断手势，透镜会一直挂在屏幕上；
+> ②「减少动效」补齐最后一类漏网（选择器 / 修复时间页的加载圈、胶囊与状态行按压反馈）；
+> ③位置权限提示与实际行为对齐（缺权限是**拦下转换**，不是「照样转只是丢地点」）；
+> ④破损修复空态文案与实际相反、修复时间汇总重复计数、「检查更新」失败无反馈、
+> 只授予通知/位置权限误报成功——四处缺陷收口；
+> ⑤设置页开关行补齐为标准行（48dp 热区 + 按压反馈）、网格卡不再重复「转换中」；
+> ⑥滑动确认删掉遗留调试写盘并补读屏点按路径；全应用涟漪清零补齐最后四处。
+> 全量 610 条单测全绿；转换产物字节格式零改动。详见 [CHANGELOG](CHANGELOG.md) 与 Releases。
 >
 > **v3.0.0 正式版（2.9.0 test1~test14 + 2.9.1 test1~test12 迭代转正）**：
 > ①液态玻璃行为词汇全应用铺满——按压双轴液滴抖动（按钮/卡片/磁贴/性能滑杆）、
