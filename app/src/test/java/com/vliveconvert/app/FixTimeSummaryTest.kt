@@ -14,8 +14,10 @@ class FixTimeSummaryTest {
 
     @Test
     fun skipExplainsReason() {
+        // 「跳过」现在只对应「文件名与拍摄时间都取不到」：媒体库更新失败单独点名，
+        // 不再混进跳过（旧实现两处都加，汇总里成功/跳过/失败相加对不上总数）
         assertEquals(
-            "修复完成：成功 1 项，跳过 2 项（文件名中无时间信息或不可写）",
+            "修复完成：成功 1 项，跳过 2 项（文件名中无时间信息）",
             fixTimeSummary(1, 2, emptyList(), emptyList()))
     }
 

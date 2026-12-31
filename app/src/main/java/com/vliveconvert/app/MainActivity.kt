@@ -290,7 +290,7 @@ internal fun fixTimeSummary(
     ok: Int, skip: Int, mtimeWarn: List<String>, mediaFail: List<String>
 ): String = buildString {
     append("修复完成：成功 $ok 项，跳过 $skip 项")
-    if (skip > 0) append("（文件名中无时间信息或不可写）")
+    if (skip > 0) append("（文件名中无时间信息）")
     if (mtimeWarn.isNotEmpty()) {
         append("；${mtimeWarn.size} 项媒体库时间已更新但物理 mtime 未生效：")
         append(mtimeWarn.take(3).joinToString("、"))
@@ -675,7 +675,9 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
         locationDenied = !hasMediaLocationPermission()
-        val granted = result.values.any { it }
+        // 通知/位置权限不算媒体读取权限：result 里任一为 true 就判成功，会把「只授予通知」
+        // 误报成已授权并直接进选择器（一张照片都扫不到）。按实际媒体读取权限判定。
+        val granted = hasReadPermission()
         if (granted) {
             // 伴生 MP4 依赖完整视频读取权限；「选择照片」部分授权（VISUAL_USER_SELECTED）
             // 并不包含视频访问，此时会找不到伴生视频，须明确提示而非误报成功
@@ -1390,7 +1392,12 @@ class MainActivity : ComponentActivity() {
                                             Intent(Intent.ACTION_VIEW, Uri.parse(
                                                 "https://github.com/yuting-ou/VivoLivePhoto/releases/latest")))
                                     } catch (_: Exception) {
-                                        ConvertCenter.statusText = "无法打开浏览器"
+                                        // 关于页不渲染 statusText：写进状态行等于没有反馈。
+                                        // 与同页外链失败同一口径走 snackbar
+                                        lifecycleScope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                "无法打开浏览器，请手动访问项目的 Releases 页面")
+                                        }
                                     }
                                 },
                                 // 与「检查更新」同一反馈口径：链接打不开时给可见提示，不静默
@@ -2460,9 +2467,8 @@ class MainActivity : ComponentActivity() {
                         fixed.add(item)
                         if (!mtimeOk) mtimeWarn.add(item.name)
                     } catch (_: Exception) {
-                        // 走到这里时物理 mtime 可能已改、媒体库没改——不能再混进
-                        // "跳过"里装没事，要单独点名
-                        skip++
+                        // 走到这里时物理 mtime 可能已改、媒体库没改——单独点名，不计入「跳过」：
+                        // 跳过只代表「文件名里没有时间信息」，重复计数会让汇总数字对不上
                         mediaFail.add(item.name)
                     }
                 }
