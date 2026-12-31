@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -188,7 +189,8 @@ internal fun LiquidDock(
     val pickEnabled = !isConverting
     val enabled = booleanArrayOf(pickEnabled, convertEnabled, true)
 
-    fun actionFor(slot: Slot) {
+    // 写成 lambda 而不是本地 fun：本地函数不能当值传给 rememberUpdatedState
+    val actionFor: (Slot) -> Unit = { slot ->
         when (slot) {
             Slot.Pick -> if (pickEnabled) onPick()
             Slot.Convert -> when {
@@ -200,11 +202,11 @@ internal fun LiquidDock(
         }
     }
 
-    fun nearest(x: Float): Int {
+    fun nearest(x: Float, slots: BooleanArray): Int {
         var best = 1
         var bestDistance = Float.MAX_VALUE
         for (i in 0 until SLOT_COUNT) {
-            if (!enabled[i]) continue
+            if (!slots[i]) continue
             val d = abs(centers[i] - x)
             if (d < bestDistance) {
                 bestDistance = d
@@ -213,6 +215,14 @@ internal fun LiquidDock(
         }
         return best
     }
+
+    // 手势协程长驻（pointerInput 键固定为 Unit）：转换中每完成一项 pendingCount 就变，
+    // 若把它当键，按住的透镜会被取消重启，pressed 停在 true、lensAmount 停在 1f，
+    // 透镜就一直挂在屏幕上直到下次按压——而「拖透镜去取消转换」正是转换中的主路径。
+    // 手势内要读的动态值改由 rememberUpdatedState 提供最新快照。
+    val enabledState = rememberUpdatedState(enabled)
+    val actionForState = rememberUpdatedState(actionFor)
+    val reduceMotionState = rememberUpdatedState(reduceMotion)
 
     LaunchedEffect(centers[1]) {
         if (!pressed && centers[1] > 0f && lensAmount.value < 0.01f && lensX <= 0f) {
@@ -251,7 +261,8 @@ internal fun LiquidDock(
                 .align(Alignment.BottomCenter)
                 .zIndex(1f)
                 .padding(rowInset)
-                .pointerInput(isConverting, pendingCount, finishedBeat) {
+                .pointerInput(Unit) {
+                    try {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val startX = down.position.x
@@ -260,12 +271,12 @@ internal fun LiquidDock(
                         pressed = true
                         dragVelocity = 0f
                         // 视觉对齐：按下时透镜先对准最近的槽位中心，而不是手指原始 x
-                        val pressedSlot = nearest(startX)
+                        val pressedSlot = nearest(startX, enabledState.value)
                         lensX = centers[pressedSlot].coerceIn(minLensX, maxLensX)
                         scope.launch {
                             lensAmount.animateTo(
                                 1f,
-                                if (reduceMotion) snap()
+                                if (reduceMotionState.value) snap()
                                 // 放大镜要「啪」地弹出，不是果冻：接近临界阻尼 + 高刚度，
                                 // 轻微回弹一次即定（0.66/460 会荡两三下，手感发飘）
                                 else MotionTokens.DockLensEnter
@@ -276,7 +287,7 @@ internal fun LiquidDock(
                         var dragged = false
                         var lastX = startX
                         var lastAt = down.uptimeMillis.toFloat()
-                        var hoverSlot = nearest(startX)
+                        var hoverSlot = nearest(startX, enabledState.value)
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -296,7 +307,7 @@ internal fun LiquidDock(
                                 x > maxLensX -> maxLensX + (x - maxLensX) / 3f
                                 else -> x
                             }
-                            val hovered = nearest(x)
+                            val hovered = nearest(x, enabledState.value)
                             if (hovered != hoverSlot) {
                                 hoverSlot = hovered
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -305,10 +316,10 @@ internal fun LiquidDock(
                         }
 
                         pressed = false
-                        val target = nearest(lastX)
+                        val target = nearest(lastX, enabledState.value)
                         val targetX = centers[target]
                         val velocity = dragVelocity
-                        if (reduceMotion) {
+                        if (reduceMotionState.value) {
                             lensX = targetX
                             scope.launch { lensAmount.snapTo(0f) }
                         } else {
@@ -337,12 +348,24 @@ internal fun LiquidDock(
                             val slot = slotAt(startX, centers)
                             if (slot != null) {
                                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                actionFor(slot)
+                                actionForState.value(slot)
                             }
                         } else {
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                            if (enabled[target] && target != Slot.Convert.ordinal) {
-                                actionFor(Slot.entries[target])
+                            if (enabledState.value[target] && target != Slot.Convert.ordinal) {
+                                actionForState.value(Slot.entries[target])
+                            }
+                        }
+                    }
+                    } finally {
+                        // awaitEachGesture 正常不会返回，只有协程被取消/异常时才走到这里：
+                        // 不能把透镜留在按下态（pressed 停 true、lensAmount 停 1f）
+                        if (pressed) {
+                            pressed = false
+                            if (lensAmount.value > 0f) {
+                                scope.launch {
+                                    lensAmount.animateTo(0f, MotionTokens.DockLensCollapse)
+                                }
                             }
                         }
                     }
