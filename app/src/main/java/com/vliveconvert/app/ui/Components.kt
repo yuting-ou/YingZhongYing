@@ -96,6 +96,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.toggleableState
@@ -541,7 +542,19 @@ internal fun GlassSlideToConfirm(
                 )
             )
             .border(1.dp, Color.White.copy(alpha = if (dark) 0.14f else 0.55f), CircleShape)
-            .then(if (enabled) Modifier else Modifier.clearAndSetSemantics { disabled() })
+            .then(
+                if (enabled) Modifier.semantics {
+                    // 读屏走不了滑动手势（TalkBack 会拦截），清空确认必须有一条等价的
+                    // 点按路径，否则读屏用户被挡在唯一确认门外。只在空闲态生效，避免重复触发。
+                    onClick(label = "$instruction，点按确认") {
+                        if (phase == 0) {
+                            phase = 1
+                            onConfirm()
+                        }
+                        true
+                    }
+                } else Modifier.clearAndSetSemantics { disabled() }
+            )
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
@@ -564,9 +577,6 @@ internal fun GlassSlideToConfirm(
                         val usable = (size.width - thumb * 2f).coerceAtLeast(1f)
                         val p = ((x - thumb / 2f) / usable).coerceIn(0f, 1f)
                         progress = p // 直接跟手
-                        try {
-                            java.io.File("/tmp/slide_dbg3.txt").writeText("x=$x p=$p\n")
-                        } catch (_: Exception) {}
                         if (phase == 0 && p >= 0.999f) {
                             confirmed = true
                             phase = 1
@@ -614,6 +624,9 @@ internal fun GlassSlideToConfirm(
             style = TextStyle(fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant),
             modifier = Modifier
                 .align(Alignment.CenterStart)
+                // 起点提示与终点提示同文：视觉上是「从这滑到那」，读屏播报两遍同文是噪声，
+                // 只留终点那一行（它随阶段换成「处理中…/完成」，语义更准）
+                .clearAndSetSemantics {}
                 .padding(start = 16.dp, top = 4.dp, bottom = 4.dp)
         )
         val thumbPx = with(density) {
