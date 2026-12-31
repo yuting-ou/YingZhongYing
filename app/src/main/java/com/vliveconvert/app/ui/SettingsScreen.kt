@@ -356,28 +356,17 @@ internal fun SettingsScreen(
                             style = settingsDescriptionStyle(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(12.dp))
-                        // 与本页其它开关同一约定：点标签整行即切换（toggleable 挂 Row，
-                        // Switch 只作显示，避免双触发）
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .toggleable(
-                                    value = perf.pauseGlassOnScroll,
-                                    role = Role.Switch,
-                                    onValueChange = { onPerfChange(perf.copy(pauseGlassOnScroll = it)) }),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("滚动时降低玻璃成本", style = settingsCardTitleStyle(),
-                                    color = MaterialTheme.colorScheme.onSurface)
-                                Text("滚动/惯性期间临时降采样，停手即恢复", style = settingsDescriptionStyle(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            GlassSwitch(
-                                checked = perf.pauseGlassOnScroll,
-                                enabled = true
-                            )
-                        }
+                        // 与本页其它开关同一约定：标准开关行（文字左、开关右、≥62dp、整行
+                        // toggleable、按压双轴液滴抖动）。原先这里是一段手写 Row——v3.1.0
+                        // 「磁贴改标准行」时漏了它：行高只有约 40dp（低于 48dp 无障碍下限）、
+                        // 标题与说明贴死、按下没有任何反馈。inset=0：外层 SettingsCard 已给
+                        // 16dp 内容内边距（与「手动调节性能」同一做法）。
+                        SettingsToggleRow(
+                            "滚动时降低玻璃成本", "滚动/惯性期间临时降采样，停手即恢复",
+                            perf.pauseGlassOnScroll, true,
+                            { onPerfChange(perf.copy(pauseGlassOnScroll = it)) },
+                            inset = 0.dp
+                        )
                     }
                 }
                 AccordionSection("外观", "look", lookOpen, { lookOpen = !lookOpen }) {

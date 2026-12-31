@@ -1523,7 +1523,9 @@ private fun ConvertItemGridCard(
             )
             .background(tint)
             .graphicsLayer { translationX = shake }
-            .semantics { contentDescription = "${ci.item.name}，${ci.status}" }
+            // 读屏与可见文字同一口径：可见状态行走 compactStatus（「完成」），
+            // 播报却念原始 status（「完成：已导出到 DCIM/Camera」）
+            .semantics { contentDescription = "${ci.item.name}，${compactStatus(ci.status)}" }
     ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f)
@@ -1552,15 +1554,9 @@ private fun ConvertItemGridCard(
                     diameter = 64.dp,
                     strokeWidth = 3.dp
                 )
-                Text(
-                    if (ci.status.startsWith("重新转换")) "重新转换中…" else "转换中…",
-                    style = TextStyle(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
-                    ),
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp)
-                )
+                // 叠字撤下：下方状态行已经写着同一句「转换中…」（生产环境 status 恰好就是
+                // 这两个字符串），同一张卡上出现两次是噪声——与列表行 test3 的去重同一口径。
+                // 状态统一由下方那一行表达，与「待转换 / 完成」同一位置。
             }
 
             ConvertStatusBadge(
