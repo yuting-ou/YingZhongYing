@@ -170,7 +170,7 @@ class UiOrphanGuardTest {
             "SettingsScreen" to listOf("删除原图", "保留原图", "文件", "执行", "（推荐）"),
             "FixTimeScreen" to listOf("「修改时间」"),
             "PermissionScreen" to listOf("照片", "转换", "坐标", "通知"),
-            "BrokenRepairScreen" to listOf("列出"),
+            "BrokenRepairScreen" to listOf("不可合并"),
             "MainScreen" to listOf("继续", "信息", "恢复")
         )
         for ((screen, tails) in expectations) {
@@ -218,7 +218,8 @@ class UiOrphanGuardTest {
     @Test
     fun brokenEmptyDescriptionDoesNotOrphan() {
         // 空态说明（bodySmall 13sp）宽度：屏宽 − 页边距 32 − 空态卡内边距 48
-        val desc = "只有「糊 JPG + 同名 MP4」的成对文件会出现；MP4 缺失或被截断时不" + unbreakable("列出") + "。"
+        val desc = "只有「糊 JPG + 同名 MP4」的成对文件会出现；MP4 缺失的不列出，被截断的会列为" +
+            unbreakable("不可合并") + "。"
         assertNoOrphan(
             measureLastLines(deviceCases("破损修复空态描述", desc, 13f, widthAt = { d, _ -> (d - 80).toFloat() }))
         )

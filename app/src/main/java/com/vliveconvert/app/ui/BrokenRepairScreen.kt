@@ -208,7 +208,9 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                 }
             }
             val reason = firstError?.let { "；首个失败原因：$it" } ?: ""
-            val msg = "合并成功 $ok 个，失败 $fail 个$reason；原文件未删除，可自行在相册处理。"
+            // 全成功时不说「失败 0 个」：那是噪声，也让人以为出了岔子
+            val msg = "合并成功 $ok 个" + (if (fail > 0) "，失败 $fail 个" else "") +
+                "$reason；原文件未删除，可自行在相册处理。"
             if (targets.isNotEmpty()) BatchLog.appendRepair(context, ok, fail, firstOutUri)
             withContext(Dispatchers.Main) {
                 fixing = false
@@ -406,9 +408,11 @@ fun BrokenRepairScreen(onBack: () -> Unit, hazeState: HazeState = rememberGlassH
                             )
                             BrokenContentState.Empty -> GlassEmptyErrorState(
                                 title = "没有发现破损实况",
-                                // 与三步引导卡「配对文件」一句重叠，压短到只保留扫描口径
+                                // 与实际行为一致：被截断（MP4 缺索引）的对**会**列出来，落在
+                                // 「不可合并」分组里说明原因；只有 MP4 整个缺失的才不列出。
+                                // 旧文案写「被截断时不列出」，用户会以为扫描漏了它们。
                                 description = "只有「糊 JPG + 同名 MP4」的成对文件会出现；" +
-                                    "MP4 缺失或被截断时不" + unbreakable("列出") + "。",
+                                    "MP4 缺失的不列出，被截断的会列为" + unbreakable("不可合并") + "。",
                                 modifier = Modifier.fillMaxWidth().testTag("brokenEmptyState"),
                                 actionLabel = "重新扫描",
                                 onAction = { if (!scanning) startScan() }
@@ -693,7 +697,11 @@ private fun BrokenRow(
 ) {
     val resolver = LocalContext.current.contentResolver
     val item = candidate.item
-    val mp4Length = VivoDual.siblingMp4(item.path)?.let { File(it).length() } ?: 0L
+    // 逐行 stat 在 FUSE 上很贵（同页扫描注释：2300 张要 40s+）：原先每次重组都重算
+    // siblingMp4（内部 2 次 exists）+ length，滚动时每行入场、勾选、busy 翻转都白做一遍
+    val mp4Length = remember(item.path) {
+        VivoDual.siblingMp4(item.path)?.let { File(it).length() } ?: 0L
+    }
     val dead = !candidate.repairable
 
     Row(
