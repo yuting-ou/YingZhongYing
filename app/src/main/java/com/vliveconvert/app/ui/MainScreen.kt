@@ -759,11 +759,15 @@ private fun DockSummary(
     // 整块胶囊可点（进转换详情）：无涟漪，靠「轻微收一下 + 文字变淡」给按下的实感
     val pressSource = remember { MutableInteractionSource() }
     val pressed by pressSource.collectIsPressedAsState()
+    // 与 rememberPressWobble 同一口径：减少动效时按压瞬时到位
+    val pressReduce = LocalReduceMotion.current
     val pressScale by animateFloatAsState(
-        if (pressed) 0.985f else 1f, tween(110), label = "capsulePress"
+        if (pressed) 0.985f else 1f,
+        if (pressReduce) snap() else tween(110), label = "capsulePress"
     )
     val pressAlpha by animateFloatAsState(
-        if (pressed) 0.88f else 1f, tween(110), label = "capsuleAlpha"
+        if (pressed) 0.88f else 1f,
+        if (pressReduce) snap() else tween(110), label = "capsuleAlpha"
     )
     Box(
         Modifier
@@ -1793,7 +1797,7 @@ private fun SummaryStatusRow(statusText: String, onShowStatusDetail: () -> Unit)
             // 整行无涟漪：按下让文字整行轻微变淡，松手即复原（90ms 内完成）
             val statusAlpha by animateFloatAsState(
                 targetValue = if (statusPressed) 0.55f else 1f,
-                animationSpec = tween(90),
+                animationSpec = if (reduceMotion) snap() else tween(90),
                 label = "statusRowPress"
             )
             Row(

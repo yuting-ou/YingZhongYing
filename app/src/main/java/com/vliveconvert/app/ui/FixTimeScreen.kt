@@ -437,7 +437,9 @@ fun FixTimeScreen(
                                 Modifier.fillMaxWidth().padding(vertical = 20.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                CircularProgressIndicator(strokeWidth = 3.dp)
+                                // M3 进度圈内部是无限动画，不受应用内「减少动效」约束：静态分支自绘
+                                if (reduceMotion) StaticSpinner(strokeWidth = 3.dp)
+                                else CircularProgressIndicator(strokeWidth = 3.dp)
                             }
                         }
                     }
@@ -505,7 +507,9 @@ fun FixTimeScreen(
                                     Modifier.fillMaxWidth().padding(vertical = 20.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    CircularProgressIndicator(strokeWidth = 3.dp)
+                                    // M3 进度圈内部是无限动画，不受应用内「减少动效」约束：静态分支自绘
+                                    if (reduceMotion) StaticSpinner(strokeWidth = 3.dp)
+                                    else CircularProgressIndicator(strokeWidth = 3.dp)
                                 }
                             }
                         }

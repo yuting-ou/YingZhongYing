@@ -75,6 +75,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.material3.Icon
@@ -472,6 +473,37 @@ fun InlineTextButton(
             modifier = Modifier
                 .then(if (background != null) Modifier.background(background, shape) else Modifier)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
+        )
+    }
+}
+
+/**
+ * 「减少动效」下的加载指示：M3 的 [androidx.compose.material3.CircularProgressIndicator]
+ * 内部是无限动画，不受应用内「减少动效」开关约束（只有系统 animator_duration_scale=0
+ * 才覆盖），是全应用最后一类漏网的无限动画。静止弧与 GlassIndeterminateBar /
+ * GlassProgressBar 的静态分支同一口径（110° 弧、圆头、同线宽）。
+ */
+@Composable
+internal fun StaticSpinner(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+    strokeWidth: Dp = 3.dp,
+    diameter: Dp = 40.dp
+) {
+    Canvas(modifier.size(diameter)) {
+        val stroke = strokeWidth.toPx()
+        val inset = stroke / 2f
+        drawArc(
+            color = color,
+            startAngle = -90f,
+            sweepAngle = 110f,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = ComposeSize(
+                (size.width - stroke).coerceAtLeast(0f),
+                (size.height - stroke).coerceAtLeast(0f)
+            ),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
         )
     }
 }

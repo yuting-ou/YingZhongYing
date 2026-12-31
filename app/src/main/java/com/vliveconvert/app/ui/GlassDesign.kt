@@ -565,7 +565,11 @@ fun GlassDialog(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = (if (dark) 0.52f else 0.28f) * appear.value))
+            // 遮罩透明度必须在 draw 期读：写在组合期（background(alpha = … * appear.value)）
+            // 会让弹窗进/出场每帧重组整棵子树（卡片含 drawBackdrop、正文、按钮）
+            .drawBehind {
+                drawRect(Color.Black.copy(alpha = (if (dark) 0.52f else 0.28f) * appear.value))
+            }
             .imePadding()
             .then(if (dismissOnOutside) Modifier.pointerInput(Unit) {
                 detectTapGestures { requestDismiss() }

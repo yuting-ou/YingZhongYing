@@ -135,6 +135,7 @@ import com.vliveconvert.app.ui.GlassIndeterminateBar
 import com.vliveconvert.app.ui.GlassEmptyErrorState
 import com.vliveconvert.app.ui.GlassLoadingSkeleton
 import com.vliveconvert.app.ui.StateCrossfade
+import com.vliveconvert.app.ui.StaticSpinner
 import com.vliveconvert.app.ui.glassBackdropSource
 import com.vliveconvert.app.ui.glassSurface
 import com.vliveconvert.app.ui.glassWallpaper
@@ -1014,7 +1015,9 @@ private fun AlbumGridPage(
                     ).fillMaxWidth().padding(vertical = 20.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(strokeWidth = 3.dp)
+                    // M3 进度圈内部是无限动画，不受应用内「减少动效」约束：静态分支自绘
+                    if (reduceMotion) StaticSpinner(strokeWidth = 3.dp)
+                    else CircularProgressIndicator(strokeWidth = 3.dp)
                 }
             }
         }
