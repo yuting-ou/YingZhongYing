@@ -549,7 +549,8 @@ internal fun LocationRecoveryScreen(
                                     else -> "需修复 ${repairNeeded.size}" +
                                         (if (unknown.isNotEmpty()) " · 待确认 ${unknown.size}" else "") +
                                         (if (noLocation.isNotEmpty()) " · 无位置 ${noLocation.size}" else "") +
-                                        (if (unreadable.isNotEmpty()) " · 读失败 ${unreadable.size}" else "") +
+                                        // 与下方分组标题「读取失败（N）」同一用词
+                                        (if (unreadable.isNotEmpty()) " · 读取失败 ${unreadable.size}" else "") +
                                         " · 已正常 ${okRows.size}"
                                 },
                                 style = glassSubtitleStyle()
@@ -572,27 +573,41 @@ internal fun LocationRecoveryScreen(
                                     modifier = Modifier.size(17.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            GlassIconTile(
-                                size = 36.dp,
-                                onClick = if (rows.isNotEmpty()) ({ exportReport() }) else null,
-                                contentDescription = "导出报告"
-                            ) {
-                                Icon(Icons.Filled.Share, null,
-                                    modifier = Modifier.size(17.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // 没有产物时不显示「导出报告」：GlassIconTile 在 onClick=null 时
+                            // 外观与可点时完全一样（也不向读屏暴露），点了没有任何反馈，
+                            // 读屏用户更是根本看不到这个按钮
+                            if (rows.isNotEmpty()) {
+                                GlassIconTile(
+                                    size = 36.dp,
+                                    onClick = { exportReport() },
+                                    contentDescription = "导出报告"
+                                ) {
+                                    Icon(Icons.Filled.Share, null,
+                                        modifier = Modifier.size(17.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }
                     if (!scanning && rows.isNotEmpty()) {
+                        // 整行 toggleable 且无涟漪（v3.0.0 涟漪清零的漏网之一）：
+                        // 复选框只作显示（onCheckedChange=null），否则整行与复选框各挂一个
+                        // 点击区、还各弹一次系统涟漪
+                        val reportInteraction = remember { MutableInteractionSource() }
                         Row(
                             Modifier.fillMaxWidth()
-                                .clickable { reportWithCoords = !reportWithCoords }
+                                .toggleable(
+                                    value = reportWithCoords,
+                                    role = Role.Checkbox,
+                                    interactionSource = reportInteraction,
+                                    indication = null,
+                                    onValueChange = { reportWithCoords = it })
                                 .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Checkbox(
                                 checked = reportWithCoords,
-                                onCheckedChange = { reportWithCoords = it }
+                                onCheckedChange = null
                             )
                             Text(
                                 "报告包含精确坐标（默认脱敏）",
@@ -1046,11 +1061,18 @@ private fun LocSectionHeader(entry: LocEntry.Section, selected: Set<String>) {
                             if (entry.onToggleSection != null) {
                                 Modifier
                                     .clip(continuousShape(8.dp))
-                                    .clickable { entry.onToggleSection.invoke() }
+                                    // 与 v2.9.1-test8「热区全面对齐 48dp」同一标准：这处标题
+                                    // 此前只有文字大小的热区，也还在弹系统涟漪
+                                    //（v3.0.0 涟漪清零的漏网）
+                                    .minimumInteractiveComponentSize()
+                                    .clickableNoRipple(onClick = { entry.onToggleSection.invoke() })
                                     .padding(vertical = 4.dp)
                             } else Modifier
                         )
-                        .semantics { heading() }
+                        .semantics {
+                            heading()
+                            if (entry.onToggleSection != null) role = Role.Button
+                        }
                 )
                 if (entry.expandLabel != null) {
                     Text(
@@ -1462,12 +1484,14 @@ private fun LocationMapCard(
                             )
                             .size(DesignTokens.InteractiveMinHeight)
                             .clip(CircleShape)
-                            .clickable {
+                            // 48dp 透明代理上会画出一整圈系统涟漪，与全应用「无涟漪 + 按压
+                            // 反馈」的玻璃语言不一致（v3.0.0 涟漪清零的漏网）
+                            .clickableNoRipple(onClick = {
                                 onOpenPoint(
                                     c.lat, c.lon,
                                     if (c.count > 1) "${c.count} 张照片" else "照片位置"
                                 )
-                            }
+                            })
                             .semantics {
                                 role = Role.Button
                                 contentDescription = if (c.count > 1)

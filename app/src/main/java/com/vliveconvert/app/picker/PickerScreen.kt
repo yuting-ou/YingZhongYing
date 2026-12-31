@@ -511,8 +511,17 @@ fun PickerScreen(
                         Spacer(Modifier.weight(1f))
                         // 双入口：右上保留常用位，底部玻璃 Dock 保证单手可达
                         val primary = MaterialTheme.colorScheme.primary
+                        // 与全应用玻璃件同一口径：无系统涟漪 + 按压双轴液滴抖动
+                        //（v3.0.0「涟漪清零」漏了这枚主按钮：高频点击，却是全应用最后一个
+                        //  还在弹系统涟漪、按下没有任何缩放反馈的玻璃件）
+                        val addInteraction = remember { MutableInteractionSource() }
+                        val addPress = rememberPressWobble(addInteraction, pressedScale = 0.95f)
                         Box(
                             Modifier
+                                .graphicsLayer {
+                                    scaleX = addPress.x.value
+                                    scaleY = addPress.y.value
+                                }
                                 .clip(CircleShape)
                                 .shadow(10.dp, CircleShape, clip = false,
                                     ambientColor = primary.copy(alpha = 0.35f),
@@ -520,7 +529,10 @@ fun PickerScreen(
                                 .background(Brush.verticalGradient(listOf(
                                     lerp(primary, Color.White, 0.18f), primary)))
                                 .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape)
-                                .clickable {
+                                .clickable(
+                                    interactionSource = addInteraction,
+                                    indication = null
+                                ) {
                                     if (selected.isEmpty()) emptyAddHint = true
                                     onConfirm(selected.toList())
                                 }
